@@ -12,7 +12,7 @@ const API = LIVE ? createLiveAPI() : createLocalAPI();
    체험판 (브라우저 저장)
    ===================================================================== */
 function createLocalAPI() {
-  const A = { mode: 'local', hasDemo: true, providers: ['kakao', 'naver', 'google', 'apple'] };
+  const A = { mode: 'local', providers: ['kakao', 'naver', 'google', 'apple'] };
   const fail = msg => { throw new Error(msg); };
 
   /* 호스트 응답 (체험판에서는 잠시 뒤 자동 승인 · 체험 모드 버튼으로 승인/거절) */
@@ -40,7 +40,6 @@ function createLocalAPI() {
   A.sweep = async () => { sweepDeadlines(); return false; };
 
   /* 로그인 · 가입 */
-  A.signInDemo = async () => { if (!S.users.me || S.users.me.deleted) { const demo = S.demo; S = freshSeed(); S.demo = demo; } S.session = 'me'; save(); };
   A.signInEmail = async (email, pw) => {
     const u = Object.values(S.users).find(x => !x.deleted && x.email && x.email.toLowerCase() === email.trim().toLowerCase());
     if (!u || u.password !== pw) fail('이메일 또는 비밀번호가 맞지 않아요.');
@@ -244,7 +243,6 @@ function createLocalAPI() {
 function createLiveAPI() {
   const A = {
     mode: 'live', sb: null, authError: '',
-    hasDemo: !!(CFG.demoEmail && CFG.demoPassword),
     providers: (CFG.oauthProviders || []).filter(p => ['kakao', 'google', 'apple'].includes(p))
   };
   let sb = null, authUser = null, channel = null, reloadTimer = null, pendingNote = null;
@@ -401,7 +399,6 @@ function createLiveAPI() {
 
   /* 로그인 · 가입 */
   A.signInEmail = async (email, pw) => { const d = must(await sb.auth.signInWithPassword({ email: email.trim(), password: pw })); await afterSignIn(d.user); };
-  A.signInDemo = async () => A.signInEmail(CFG.demoEmail, CFG.demoPassword);
   A.signInOAuth = async p => { must(await sb.auth.signInWithOAuth({ provider: p, options: { redirectTo: here() } })); return 'redirect'; };
   A.signUpEmail = async (email, pw) => {                        // 'session' 바로 진행 · 'confirm' 인증 메일 확인 필요
     const d = must(await sb.auth.signUp({ email: email.trim(), password: pw, options: { emailRedirectTo: here() } }));

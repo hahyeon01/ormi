@@ -84,26 +84,7 @@
   --col: 760px;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    --olive: #34400A; --side-fg: #F4F6EE; --side-muted: #A6AD97; --side-tile: #4F7710; --side-tile-hover: #5C8A14;
-    --ground: #10140A; --surface: #191F11; --surface-2: #1F2617; --surface-3: #29321E;
-    --ink: #ECEFE4; --ink-2: #D3D9C6; --head: #D2FD9C; --muted: #A2A995; --line: #2E3723; --line-2: #262E1C;
-    --accent: #9BD14B; --btn-bg: #D2FD9C; --btn-fg: #263004; --btn-hover: #B9EB78; --btn-hover-fg: #1E2603;
-    --chip-on-bg: #D2FD9C; --chip-on-fg: #263004; --bento-bg: #D2FD9C; --bento-fg: #2E3807; --focus: #B9EB78;
-    --warn-bg: #3A2A0F; --warn-fg: #F5C67A; --warn-line: #7A5A22;
-    --bad-bg: #3A1714; --bad-fg: #F6A39A; --bad-line: #7A3029;
-    --ok-bg: #22320F; --ok-fg: #BCE68C; --ok-line: #4D6E22;
-    --info-bg: #15243A; --info-fg: #A3C6F2; --mud-bg: #33261A; --mud-fg: #E2BC8F; --park-bg: #25243A; --park-fg: #BDBCEF;
-    --new-fg: #F7B577; --new-line: #8A5524; --new-bg: #33230F;
-    --map-bg: #1A2112; --map-ring: #34402A; --map-fill: #212A17; --map-fill-2: #28331C; --map-trail: #D2FD9C;
-    --map-case: #10140A; --map-label: #DCE2CF; --poi-toilet: #5B9BDB; --poi-water: #33B5A6; --poi-shelter: #8CC63F; --poi-danger: #FF7A45;
-    --pin: #D2FD9C; --pin-fg: #263004;
-    --av-l: 30%; --av-fg-l: 86%; --scrim: rgb(0 0 0 / .6); --shadow: 0 1px 2px rgb(0 0 0 / .3), 0 10px 30px rgb(0 0 0 / .35);
-    --topbar-bg: rgb(16 20 10 / .86);
-    color-scheme: dark;
-  }
-}
+/* 다크 모드 — 설정 → 화면에서 고르면 <html data-theme="dark">가 붙음 (기본은 라이트) */
 :root[data-theme="dark"] {
   --olive: #34400A; --side-fg: #F4F6EE; --side-muted: #A6AD97; --side-tile: #4F7710; --side-tile-hover: #5C8A14;
   --ground: #10140A; --surface: #191F11; --surface-2: #1F2617; --surface-3: #29321E;
@@ -387,6 +368,8 @@ body[data-mode="landing"] .topbar { display: none; }
 .seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 4px; padding: 4px; background: var(--surface-3); border-radius: 8px; }
 .seg button { min-height: 38px; padding: 6px 8px; border-radius: 6px; font-size: 14px; font-weight: 500; color: var(--muted); }
 .seg button[aria-pressed="true"] { background: var(--surface); color: var(--ink); font-weight: 600; box-shadow: 0 1px 3px rgb(0 0 0 / .08); }
+.seg-theme { flex: none; width: 196px; }
+.seg-theme button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
 .check { display: flex; align-items: flex-start; gap: 10px; font-size: 15px; cursor: pointer; padding: 6px 0; }
 .check input { width: 20px; height: 20px; margin: 1px 0 0; accent-color: var(--green); flex: none; }
 .switch { position: relative; width: 46px; height: 28px; flex: none; }
@@ -650,7 +633,6 @@ button.noti:hover { background: var(--surface-2); }
 .toast.show { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; }
 .toast a { color: var(--lime); font-weight: 700; white-space: nowrap; }
 :root[data-theme="dark"] .toast a { color: var(--olive); }
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .toast a { color: var(--olive); } }
 
 /* ---------- 랜딩 (Figma Main 섹션 대응) ---------- */
 .lp { display: flex; flex-direction: column; align-items: center; }

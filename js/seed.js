@@ -10,7 +10,7 @@ function createSeed() {
   U('me', '산들바람', 1994, 'F', '서울 동작구', 1, '보통', '가볍게', ['파전·막걸리', '국밥'], '오이', 82, 9, 92,
     { '시간 약속을 잘 지켜요': 7, '페이스를 배려해줘요': 5, '분위기 메이커예요': 4, '길을 잘 알아요': 2, '사진을 잘 찍어줘요': 1 });
   Object.assign(users.me, {
-    phone: '01012345678', email: 'demo@oreumi.kr', password: 'oreumi123', name: '김오름',
+    phone: '01012345678', name: '김오름',
     emergency: { name: '박지현', relation: '가족', phone: '010-9876-5432' },
     log: [
       { m: 'acha', title: '아차산 보루 능선 저녁 번개', at: slot(-6, 19) }, { m: 'gwanak', title: '관악산 과천향교 코스', at: slot(-13, 9) },

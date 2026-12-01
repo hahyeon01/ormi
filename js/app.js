@@ -94,7 +94,6 @@ ACT.peek = (ds, el) => { const was = el.classList.contains('on'); $$('.pav.on').
 
 /* 로그인 · 회원가입 */
 function afterLogin(msg) { UI.signup = null; UI.login = { step: 1, email: '', pw: '', err: '' }; toast(msg); go(S.session ? 'home' : 'signup'); }
-ACT.demoLogin = () => run(async () => { await API.signInDemo(); afterLogin(LIVE ? '데모 계정으로 로그인했어요' : '산들바람 계정으로 로그인했어요'); });
 ACT.logout = () => confirmSheet('로그아웃할까요?', '', '로그아웃', 'doLogout');
 ACT.doLogout = () => run(async () => { closeSheet(); await API.signOut(); resetUI(); toast('로그아웃했어요'); go('welcome'); });
 ACT.social = ds => run(async () => {
@@ -351,6 +350,7 @@ ACT.prefToggle = (ds, el) => run(async () => {
   try { await API.updatePrefs(Object.assign({}, S.prefs[me().id], { [ds.k]: el.checked })); }
   catch (e) { el.checked = !el.checked; throw e; }
 });
+ACT.setTheme = ds => { setTheme(ds.val); refresh(); };
 ACT.emSave = () => {
   const E = UI.em; E.err = '';
   if (!E.name.trim()) E.err = '이름을 입력해 주세요.'; else if (!isPhone(E.phone)) E.err = '휴대폰 번호를 확인해 주세요.';

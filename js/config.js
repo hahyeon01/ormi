@@ -13,10 +13,5 @@ window.OREUMI_CONFIG = {
   supabaseAnonKey: '',    // 예: 'sb_publishable_xxxxxxxx' 또는 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...'
 
   // Supabase Authentication → Sign In / Providers에서 켠 소셜 로그인만 적어요. 예: ['kakao', 'google', 'apple']
-  oauthProviders: [],
-
-  // (선택) 발표용 '데모 계정으로 둘러보기' 버튼에 쓸 계정. 앱에서 가입을 마친 뒤 적어 두면 버튼이 나타나요.
-  // 여기 적은 비밀번호는 누구나 볼 수 있으니, 데모 전용 계정만 쓰세요.
-  demoEmail: '',
-  demoPassword: ''
+  oauthProviders: []
 };

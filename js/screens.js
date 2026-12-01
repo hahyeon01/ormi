@@ -10,7 +10,7 @@ const PROVIDER = { kakao: '카카오', naver: '네이버', google: 'Google', app
 function scrWelcome() {
   const u = me();
   const cta = u ? '<a class="btn btn-lime" href="#home">번개 찾으러 가기</a>'
-    : `<a class="btn btn-lime" href="#login">시작하기</a>${API.hasDemo ? '<button class="btn btn-ghost" data-act="demoLogin">데모 계정으로 둘러보기</button>' : ''}`;
+    : '<a class="btn btn-lime" href="#login">시작하기</a>';
   const html = `<div class="lp">
   <section class="lp-sec lp-head" aria-label="소개">
     <div class="lp-hero">
@@ -74,7 +74,6 @@ function scrLoginEmail() {
   return { mode: 'auth', title: '이메일 로그인', back: 'login', html: `<div class="auth">
     ${errBox(L.err)}
     <form class="card pad stack" data-submit="loginEmail" novalidate>${body}</form>
-    ${demoBox('<p>체험용 계정: demo@oreumi.kr / oreumi123</p>')}
   </div>` };
 }
 
@@ -655,6 +654,7 @@ function scrPrefs() {
   const u = me(), p = S.prefs[u.id] || (S.prefs[u.id] = { approve: true, cancel: true, safety: true, report: true, marketing: false });
   const row = (k, t, d, lock) => `<div class="set-row"><div class="t"><b>${t}</b>${d ? `<span>${d}</span>` : ''}</div>${sw(`pf-${k}`, lock ? true : p[k], 'prefToggle', `data-k="${k}"${lock ? ' disabled' : ''}`)}</div>`;
   const html = `<section class="card pad">${secHead('알림')}${row('approve', '참가 승인·거절')}${row('cancel', '번개 취소')}${row('safety', '안부 알림', '안전을 위해 끌 수 없어요', true)}${row('report', '내 산행 코스 새 제보')}${row('marketing', '이벤트·혜택')}</section>
+    <section class="card pad">${secHead('화면')}<div class="set-row"><div class="t"><b>화면 모드</b><span>이 기기에만 적용돼요</span></div><div class="seg seg-theme" role="group" aria-label="화면 모드">${[['light', 'sun', '라이트'], ['dark', 'moon', '다크']].map(([v, ic, l]) => `<button type="button" aria-pressed="${curTheme() === v}" data-act="setTheme" data-val="${v}">${icon(ic, 16)}${l}</button>`).join('')}</div></div></section>
     <section class="card"><ul class="menu-list"><li><a href="#emergency">${icon('phone', 20, 'lead')}<span class="t">비상연락처</span>${icon('chevR', 18)}</a></li><li><button data-act="logout">${icon('logout', 20, 'lead')}<span class="t">로그아웃</span></button></li><li><button data-act="withdraw">${icon('trash', 20)}<span class="t" style="color:var(--bad-fg)">회원 탈퇴</span></button></li></ul></section>
     ${LIVE ? '' : `<section class="card pad">${secHead('발표·테스트')}<div class="set-row"><div class="t"><b>체험 모드</b><span>기다려야 생기는 상황을 바로 보는 버튼</span></div>${sw('pf-demo', S.demo, 'toggleDemo')}</div><div class="set-row"><div class="t"><b>데모 데이터 초기화</b></div><button class="btn btn-soft btn-sm" data-act="resetDemo">초기화</button></div></section>`}`;
   return { title: '설정', tab: 'me', back: 'me', html };

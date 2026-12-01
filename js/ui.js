@@ -53,6 +53,15 @@ function save() {
   try { S.savedAt = Date.now(); localStorage.setItem(STORE, JSON.stringify(S)); } catch (e) { /* 저장소를 쓸 수 없는 환경: 메모리에서만 유지 */ }
 }
 
+/* ---------- 화면 테마 (이 기기에 저장 · 기본 라이트). 처음 적용은 index.html <head>에서 ---------- */
+const THEME_KEY = 'oreumi.theme';
+const curTheme = () => (document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light');
+function setTheme(t) {
+  t = t === 'dark' ? 'dark' : 'light';
+  document.documentElement.dataset.theme = t;
+  try { localStorage.setItem(THEME_KEY, t); } catch (e) { /* 저장소를 쓸 수 없는 환경: 이번 방문에만 적용 */ }
+}
+
 const UI = {
   filters: { m: 'all', date: 'all', menu: 'all', level: 0, course: null },
   showHidden: false, login: { step: 1, email: '', pw: '', err: '' }, signup: null, draft: null,
@@ -211,8 +220,7 @@ function sideHTML(out) {
         <button class="tile" data-act="lpScroll" data-target="lp-bento">${icon('bolt', 30)}<span>조건 맞는<br>번개 매칭</span></button>
         <button class="tile" data-act="lpScroll" data-target="lp-trust">${icon('shield', 30)}<span>본인인증 ·<br>매너 점수</span></button>
         <button class="tile" data-act="lpScroll" data-target="lp-day">${icon('globe', 30)}<span>산 지도 ·<br>실시간 제보</span></button>
-      </div></div>
-      <div class="side-links">${API.hasDemo ? '<button data-act="demoLogin">데모 계정으로 둘러보기</button>' : ''}</div>`;
+      </div></div>`;
   }
   const unread = unreadCount(), tab = out.tab;
   const hostWaiting = S.meetups.filter(m => m.host === u.id && m.status === 'open').reduce((a, m) => a + pendingOf(m).length, 0);
