@@ -9,7 +9,7 @@
 | --- | --- | --- |
 | 조건 | `js/config.js`가 비어 있을 때 | `js/config.js`에 Supabase 주소·키를 넣었을 때 |
 | 데이터 | 이 브라우저에만 저장되는 예시 데이터 | Supabase 데이터베이스 (모든 사용자가 공유) |
-| 로그인 | 가짜 소셜 로그인 · 휴대폰 인증(체험용) | 이메일 가입·로그인, 카카오·구글·애플 로그인 |
+| 로그인 | 가짜 소셜 로그인 · 휴대폰 인증(체험용) | 이메일 가입·로그인, 카카오·네이버·구글·애플 로그인 (실제 인증) |
 | 실시간 | 자동 응답 흉내 | 다른 사람의 채팅·참가 신청·알림이 바로 반영 |
 
 빌드 과정이 없는 정적 사이트라서, 설치할 것 없이 `index.html`을 열거나 그대로 Vercel에 올리면 됩니다.
@@ -44,16 +44,69 @@
 - 수업·발표용이면 **Sign In / Providers → Email의 Confirm email을 끄세요.** 가입하면 바로 로그인돼요.
 - 실제 운영이라면 **Custom SMTP**(무료 플랜 포함)를 연결한 뒤 Confirm email을 켜세요.
 
-**소셜 로그인** (선택)
-- **Sign In / Providers**에서 켠 뒤, `js/config.js`의 `oauthProviders`에 적어야 버튼이 나타나요. 예: `['kakao', 'google']`
-- 각 서비스 개발자 콘솔에 등록할 Callback URL: `https://<project-ref>.supabase.co/auth/v1/callback` (Providers 화면에서 복사)
-- **카카오**: [Kakao Developers](https://developers.kakao.com)에서 앱 생성 → REST API 키(=Client ID), 카카오 로그인 Client Secret(활성화 필요), 카카오 로그인 사용 설정 ON, Redirect URI에 Callback URL 등록, 동의항목에 닉네임·프로필 사진 설정.
-  이메일(`account_email`) 동의항목은 **비즈 앱만** 쓸 수 있어요. 비즈 앱이 아니면 Supabase 카카오 설정에서 **Allow users without an email**을 켜세요. ([공식 안내](https://supabase.com/docs/guides/auth/social-login/auth-kakao))
-- **구글**: Google Cloud Console → 사용자 인증 정보 → OAuth 클라이언트 ID(웹 애플리케이션) → 승인된 리디렉션 URI에 Callback URL. ([공식 안내](https://supabase.com/docs/guides/auth/social-login/auth-google))
-- **애플**: 유료 Apple Developer Program 가입이 필요해요. ([공식 안내](https://supabase.com/docs/guides/auth/social-login/auth-apple))
-- **네이버**: Supabase가 지원하지 않아서 실서비스에서는 버튼이 나타나지 않아요. (체험판에서만 보임)
+**소셜 로그인**은 3단계에서 따로 설정해요.
 
-### 3. Vercel에 올리기
+### 3. 소셜 로그인 연결 (선택)
+
+체험판의 소셜 버튼은 흉내만 내요. **실제 인증은 Supabase를 연결한 실서비스에서만** 돼요.
+공급자마다 ① 개발자 콘솔에 앱 등록 → ② Supabase에 키 입력 → ③ `js/config.js`의 `oauthProviders`에 이름 추가 순서로 해요. 적은 순서대로 버튼이 나와요.
+
+```js
+oauthProviders: ['kakao', 'naver', 'google'],
+```
+
+모든 개발자 콘솔에 등록할 **Callback(Redirect) URL**은 하나예요. `<project-ref>`는 Supabase 주소 `https://<project-ref>.supabase.co`의 앞부분이에요.
+
+```
+https://<project-ref>.supabase.co/auth/v1/callback
+```
+
+**구글** ([공식 안내](https://supabase.com/docs/guides/auth/social-login/auth-google))
+1. [Google Cloud Console](https://console.cloud.google.com) → **Google 인증 플랫폼**에서 앱 정보를 입력하고 **클라이언트 만들기**: 유형 **웹 애플리케이션**, 승인된 리디렉션 URI에 Callback URL
+2. Supabase → Authentication → **Sign In / Providers → Google**을 켜고 Client ID · Client Secret 입력
+3. 처음엔 **테스트** 상태라 테스트 사용자로 등록한 계정만 로그인돼요. 누구나 쓰게 하려면 **대상 → 앱 게시**를 누르세요. (이메일·프로필만 쓰면 보통 별도 심사 없이 게시돼요)
+
+**카카오** ([공식 안내](https://supabase.com/docs/guides/auth/social-login/auth-kakao))
+
+Supabase는 카카오에 **이메일 · 닉네임 · 프로필 사진을 항상 함께** 요청해요. 이 동의항목 중 하나라도 설정돼 있지 않으면 카카오가 **KOE205** 오류로 로그인을 막아요.
+이메일 동의항목은 **비즈 앱**에서만 켤 수 있어서 비즈 앱 전환이 꼭 필요해요. (Supabase의 Allow users without an email로는 해결되지 않아요)
+1. [Kakao Developers](https://developers.kakao.com)에서 앱 만들기 → **카카오 로그인 사용 설정 ON**, **Redirect URI**에 Callback URL 등록
+2. **비즈 앱 전환**: 앱 설정의 비즈니스(비즈니스 정보) 메뉴 → **개인 개발자 비즈 앱 전환**. 사업자 없이 본인 인증과 약관 동의로 전환돼요.
+3. **카카오 로그인 → 동의항목**: 닉네임 · 프로필 사진 · 카카오계정(이메일)을 모두 켜요. 이메일은 **필수 동의**를 권해요. 선택 동의로 두면 Supabase 카카오 설정의 **Allow users without an email**도 켜세요.
+4. **REST API 키** = Client ID, **Client Secret**을 발급하고 상태를 사용함으로 = Client Secret
+5. Supabase → Sign In / Providers → **Kakao**를 켜고 두 값 입력
+
+**네이버** — Supabase에 기본 공급자가 없어서 **커스텀 공급자 + 작은 Edge Function**으로 연결해요.
+
+네이버는 회원 정보를 `{ "response": { "id": … } }`처럼 한 겹 감싸서 주는데, Supabase는 표준 모양(`{ "sub": … }`)만 읽어요. 그 사이를 `supabase/functions/naver-userinfo/index.ts`가 바꿔 줘요. 비밀 키 없이 네이버에 회원 정보를 묻기만 하는 함수예요.
+1. **Edge Function 올리기**
+   - 대시보드: **Edge Functions → Deploy a new function → Via Editor** → 이름 `naver-userinfo` → `index.ts` 내용을 붙여넣고 **Deploy**
+   - 함수 상세 화면에서 **JWT 검증(Verify JWT)을 끄고** 저장하세요. Supabase 서버가 네이버 토큰을 들고 부르는 함수라서, 켜 두면 401로 막혀요. 다시 배포하면 도로 켜질 수 있으니 배포할 때마다 확인하세요.
+   - CLI를 쓴다면: `supabase functions deploy naver-userinfo --no-verify-jwt --project-ref <project-ref>`
+2. **[네이버 개발자센터](https://developers.naver.com/apps) → Application 등록**
+   - 사용 API **네이버 로그인**. 제공 정보는 **별명** 하나만 골라도 돼요. 오르미는 네이버 회원 식별값만 써요.
+   - 로그인 오픈 API 서비스 환경 **PC 웹**: 서비스 URL은 배포 주소, **Callback URL**은 위의 Callback URL
+   - 등록한 뒤 Client ID · Client Secret을 복사해요.
+3. **Supabase → Sign In / Providers → 맨 아래 Custom Providers → New Provider → Manual configuration**
+
+   | 항목 | 값 |
+   | --- | --- |
+   | Identifier | `custom:naver` |
+   | Name | `네이버` |
+   | Client ID · Client Secret | 네이버에서 복사한 값 |
+   | Authorization URL | `https://nid.naver.com/oauth2.0/authorize` |
+   | Token URL | `https://nid.naver.com/oauth2.0/token` |
+   | UserInfo URL | `https://<project-ref>.supabase.co/functions/v1/naver-userinfo` |
+   | Scopes | 비워 두기 (꼭 넣어야 하면 `profile`) |
+   | PKCE | 끄기 (네이버 로그인 API 문서에 PKCE가 없어요) |
+   | Allow users without email | **켜기** |
+
+   종류를 고르는 칸이 있으면 **OAuth2**(OIDC 아님)를 고르세요. 이메일은 일부러 넘기지 않아요. 계정을 네이버 회원 식별값으로만 구분해서, 같은 이메일을 쓰는 다른 계정과 자동으로 합쳐지지 않게 하려는 거예요. 무료 플랜은 커스텀 공급자를 3개까지 만들 수 있어요.
+4. 네이버 앱은 처음에 **개발 중** 상태라서 개발자센터 **멤버관리**에 등록한 아이디만 로그인할 수 있어요. 수업·발표라면 쓸 사람의 네이버 아이디를 테스터로 등록하고, 누구나 쓰게 하려면 **네이버 로그인 검수**를 요청하세요.
+
+**애플**은 유료 Apple Developer Program 가입이 필요해요. ([공식 안내](https://supabase.com/docs/guides/auth/social-login/auth-apple))
+
+### 4. Vercel에 올리기
 
 1. GitHub에 새 저장소를 만들고 이 폴더 내용을 올려요. (웹에서 **Add file → Upload files**로 끌어다 놓아도 돼요)
 2. [vercel.com](https://vercel.com) → **Add New → Project** → 저장소 **Import**
@@ -62,7 +115,7 @@
 
 이후 `js/config.js`나 다른 파일을 고쳐서 GitHub에 올리면 Vercel이 자동으로 다시 배포해요.
 
-### 4. (선택) 서버에서 자동 정리 돌리기
+### 5. (선택) 서버에서 자동 정리 돌리기
 
 모집 마감 미달 자동 취소, 하산 지연 안부 확인, 무응답 알림, 지난 번개 완료 처리는 `sweep()` 함수가 해요.
 기본으로는 **누군가 앱을 열어 두었을 때 1분마다** 실행돼요. 아무도 앱을 열지 않아도 제때 처리하려면:
@@ -79,6 +132,12 @@
 | --- | --- |
 | “서버에 연결하지 못했어요” | `js/config.js`의 주소·키, 인터넷 연결 |
 | 소셜 로그인 후 다시 로그인 화면 | Redirect URLs에 지금 주소가 있는지 |
+| 카카오 화면에 **KOE205** | 3단계 카카오: 비즈 앱 전환 후 닉네임·프로필 사진·이메일 동의항목을 모두 켰는지 |
+| 카카오·네이버 화면에 redirect URI 오류 (카카오 KOE006 등) | 개발자 콘솔에 Callback URL(`…supabase.co/auth/v1/callback`)을 정확히 등록했는지 |
+| 네이버 로그인 뒤 “로그인 서비스와 연결하지 못했어요” | `naver-userinfo` 함수의 JWT 검증이 꺼져 있는지, 커스텀 공급자의 UserInfo URL · Client Secret. Edge Functions → naver-userinfo → Logs에서 호출 기록을 확인 |
+| 네이버 로그인 뒤 “이메일 정보를 받지 못했어요” | 커스텀 공급자의 **Allow users without email**이 켜져 있는지 |
+| 네이버 로그인이 안 되는 아이디가 있어요 | 네이버 앱이 개발 중이면 멤버관리에 등록한 아이디만 돼요 |
+| 구글 화면에 “액세스 차단됨” | 동의 화면이 테스트 상태면 테스트 사용자로 등록하거나 앱 게시 |
 | 인증 메일이 안 와요 | 2단계 **이메일 가입** (Confirm email 끄기 또는 SMTP 연결) |
 | 사진 업로드 실패 | Storage에 `photos` 버킷이 있는지. 없으면 Storage → New bucket에서 이름 `photos`, Public으로 만들고 schema.sql을 다시 실행 |
 | 다른 사람 채팅이 바로 안 보여요 | Database → Publications → `supabase_realtime`에 `chat_messages`가 있는지 |
@@ -176,6 +235,7 @@ js/screens.js         화면
 js/app.js             버튼 동작, 해시 라우터, 이벤트
 supabase/schema.sql   테이블 · 보안 정책 · 서버 함수 · 실시간 · 사진 저장소
 supabase/seed.sql     (선택) 실서비스용 예시 데이터
+supabase/functions/naver-userinfo/  네이버 로그인용 회원 정보 변환 (Edge Function)
 assets/               Figma 템플릿에서 가져온 사진·아이콘 타일(웹용으로 줄임)
 ```
 

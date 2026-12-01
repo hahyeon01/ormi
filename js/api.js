@@ -243,7 +243,7 @@ function createLocalAPI() {
 function createLiveAPI() {
   const A = {
     mode: 'live', sb: null, authError: '',
-    providers: (CFG.oauthProviders || []).filter(p => ['kakao', 'google', 'apple'].includes(p))
+    providers: (CFG.oauthProviders || []).filter(p => ['kakao', 'naver', 'google', 'apple'].includes(p))
   };
   let sb = null, authUser = null, channel = null, reloadTimer = null, pendingNote = null;
 
@@ -255,6 +255,12 @@ function createLiveAPI() {
     [/Password should be at least/i, '비밀번호는 6자 이상이어야 해요.'],
     [/Unable to validate email|invalid format/i, '이메일 형식이 맞지 않아요.'],
     [/provider is not enabled|Unsupported provider/i, '이 로그인 방법은 아직 설정되지 않았어요.'],
+    /* 소셜 로그인 뒤 돌아온 주소의 오류 (Supabase Auth) */
+    [/provider_email_needs_verification|Unverified email/i, '이메일 인증이 필요해요. 메일함을 확인해 주세요.'],
+    [/already belongs to an existing account/i, '같은 이메일로 가입한 계정이 있어요. 그 계정으로 로그인해 주세요.'],
+    [/getting user email from external provider/i, '로그인 서비스에서 이메일 정보를 받지 못했어요. 운영자에게 문의해 주세요.'],
+    [/exchange external code|getting user profile from external provider/i, '로그인 서비스와 연결하지 못했어요. 잠시 뒤에 다시 해 주세요.'],
+    [/access_denied|Canceled By User|User denied/i, '로그인을 취소했어요.'],
     [/profiles_nickname_key/i, '이미 쓰고 있는 닉네임이에요.'],
     [/profile_private_phone_key/i, '이미 가입된 휴대폰 번호예요.'],
     [/nickname_check|char_length\(nickname\)/i, '닉네임은 2~10자로 정해 주세요.'],
@@ -384,7 +390,8 @@ function createLiveAPI() {
       auth: { flowType: 'pkce', persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
     });
     const url = new URL(location.href);
-    A.authError = url.searchParams.get('error_description') || '';
+    const authErr = url.searchParams.get('error_description') || url.searchParams.get('error');   // 소셜 로그인 실패·취소로 돌아온 경우
+    A.authError = authErr ? toErr({ message: authErr, code: url.searchParams.get('error_code') || '' }).message : '';
     const { data } = await sb.auth.getSession();
     // 메일 인증 링크를 다른 브라우저에서 연 경우: 인증은 끝났지만 세션은 이 브라우저에 없음
     if (url.searchParams.has('code') && !data.session && !A.authError) A.authError = '로그인을 마치지 못했어요. 메일 인증을 했다면 이메일로 로그인해 주세요.';
@@ -399,7 +406,9 @@ function createLiveAPI() {
 
   /* 로그인 · 가입 */
   A.signInEmail = async (email, pw) => { const d = must(await sb.auth.signInWithPassword({ email: email.trim(), password: pw })); await afterSignIn(d.user); };
-  A.signInOAuth = async p => { must(await sb.auth.signInWithOAuth({ provider: p, options: { redirectTo: here() } })); return 'redirect'; };
+  /* 소셜 로그인: 구글·카카오·애플은 Supabase 기본 공급자, 네이버는 커스텀 공급자(custom:naver · README 3단계) */
+  const OAUTH_ID = { naver: 'custom:naver' };
+  A.signInOAuth = async p => { must(await sb.auth.signInWithOAuth({ provider: OAUTH_ID[p] || p, options: { redirectTo: here() } })); return 'redirect'; };
   A.signUpEmail = async (email, pw) => {                        // 'session' 바로 진행 · 'confirm' 인증 메일 확인 필요
     const d = must(await sb.auth.signUp({ email: email.trim(), password: pw, options: { emailRedirectTo: here() } }));
     if (d.session) { await afterSignIn(d.user); return 'session'; }
