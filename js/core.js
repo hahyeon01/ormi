@@ -73,9 +73,9 @@ function sunTimes(ts, lat = 37.5665, lng = 126.978) {
 
 /* ---------- 산 · 코스 ---------- */
 const MOUNTAINS = [
-  { id: 'gwanak', name: '관악산', height: 632, peak: '연주대', area: '서울 관악구 · 경기 과천시', stations: '사당역 · 관악산역 · 과천역', desc: '도심에서 가까운 바위산. 연주대 정상부 암릉 구간이 있어요.' },
-  { id: 'bukhan', name: '북한산', height: 836, peak: '백운대', area: '서울 강북·은평구 · 경기 고양시', stations: '북한산우이역 · 구파발역', desc: '서울에서 가장 높은 산. 백운대 정상부는 철난간을 잡고 오르는 바위 구간이에요.' },
-  { id: 'acha', name: '아차산', height: 296, peak: '아차산 정상', area: '서울 광진구 · 경기 구리시', stations: '아차산역 · 광나루역', desc: '낮고 완만해서 입문자와 퇴근 후 야간 산행에 좋아요. 해맞이 명소예요.' }
+  { id: 'gwanak', name: '관악산', height: 632, peak: '연주대', lat: 37.4453, lng: 126.9642, foot: 100, area: '서울 관악구 · 경기 과천시', stations: '사당역 · 관악산역 · 과천역', desc: '도심에서 가까운 바위산. 연주대 정상부 암릉 구간이 있어요.' },
+  { id: 'bukhan', name: '북한산', height: 836, peak: '백운대', lat: 37.6586, lng: 126.9780, foot: 100, area: '서울 강북·은평구 · 경기 고양시', stations: '북한산우이역 · 구파발역', desc: '서울에서 가장 높은 산. 백운대 정상부는 철난간을 잡고 오르는 바위 구간이에요.' },
+  { id: 'acha', name: '아차산', height: 296, peak: '아차산 정상', lat: 37.5711, lng: 127.1044, foot: 50, area: '서울 광진구 · 경기 구리시', stations: '아차산역 · 광나루역', desc: '낮고 완만해서 입문자와 퇴근 후 야간 산행에 좋아요. 해맞이 명소예요.' }
 ];
 const MOUNTAIN = Object.fromEntries(MOUNTAINS.map(m => [m.id, m]));
 const LEVELS = ['', '쉬움', '보통', '어려움'];
@@ -178,9 +178,45 @@ const FOOD = [
   { id: 'f16', m: 'acha', name: '아차 순대국', menu: '국밥', near: '아차산역 3분', coupon: null }
 ];
 
-/* ---------- 날씨 (예시 값: 서울 월평균 기온 + 하루 변화 + 고도 보정) ---------- */
+/* ---------- 날씨 ----------
+   Open-Meteo 예보(키 없이 · 16일 · 산 아래와 정상 고도 각각)를 받아 씀. 30분마다 새로 받고 브라우저에 보관.
+   받지 못했거나 예보 기간 밖이면 평년 기온으로 추정 (live: false) */
+const WMO = [[[0], '맑음'], [[1], '대체로 맑음'], [[2], '구름 조금'], [[3], '흐림'], [[45, 48], '안개'], [[51, 53, 55], '이슬비', 'rain'], [[56, 57], '어는 이슬비', 'rain'],
+  [[61], '비 조금', 'rain'], [[63], '비', 'rain'], [[65], '강한 비', 'rain'], [[66, 67], '어는 비', 'rain'], [[71], '눈 조금', 'snow'], [[73], '눈', 'snow'], [[75], '많은 눈', 'snow'],
+  [[77], '싸락눈', 'snow'], [[80], '소나기 조금', 'rain'], [[81], '소나기', 'rain'], [[82], '강한 소나기', 'rain'], [[85, 86], '눈 소나기', 'snow'], [[95], '뇌우', 'rain'], [[96, 99], '우박 동반 뇌우', 'rain']];
+const wmo = code => { const r = WMO.find(([cs]) => cs.includes(code)); return { cond: r ? r[1] : '흐림', wet: (r && r[2]) || null }; };
+const WX = { data: null, loading: null }, WX_KEY = 'oreumi.wx.v1', WX_TTL = 30 * MIN;
+function wxUrl() {
+  const two = f => MOUNTAINS.flatMap(m => f(m)).join(',');   // 산마다 [산 아래, 정상] 두 지점
+  return 'https://api.open-meteo.com/v1/forecast?latitude=' + two(m => [m.lat, m.lat]) + '&longitude=' + two(m => [m.lng, m.lng]) + '&elevation=' + two(m => [m.foot, m.height])
+    + '&hourly=temperature_2m,apparent_temperature,weather_code,wind_speed_10m&wind_speed_unit=ms&timezone=Asia%2FSeoul&past_days=1&forecast_days=16';
+}
+function wxParse(list) {
+  const out = { at: Date.now(), m: {} };
+  MOUNTAINS.forEach((mt, i) => {
+    const foot = list[i * 2].hourly, top = list[i * 2 + 1].hourly, [d, h] = foot.time[0].split('T'), [y, mo, da] = d.split('-').map(Number);
+    out.m[mt.id] = { t0: kstTs(y, mo, da, Number(h.slice(0, 2))), t: foot.temperature_2m, s: top.temperature_2m, f: top.apparent_temperature, c: foot.weather_code, w: top.wind_speed_10m };
+  });
+  return out;
+}
+/* 예보를 새로 받으면 true (화면을 다시 그릴 때 씀) */
+function wxLoad() {
+  if (!WX.data) { try { const c = JSON.parse(localStorage.getItem(WX_KEY)); if (c && c.m && Date.now() - c.at < 12 * HOUR) WX.data = c; } catch (e) { /* 보관된 예보 없음 */ } }
+  if (WX.data && Date.now() - WX.data.at < WX_TTL) return Promise.resolve(false);
+  if (!WX.loading) {
+    WX.loading = fetch(wxUrl()).then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
+      .then(j => { WX.data = wxParse(Array.isArray(j) ? j : [j]); try { localStorage.setItem(WX_KEY, JSON.stringify(WX.data)); } catch (e) { /* 저장 못 해도 이번 방문엔 씀 */ } return true; })
+      .catch(() => false).finally(() => { WX.loading = null; });
+  }
+  return WX.loading;
+}
 const MONTH_T = [-2.4, 0.4, 5.7, 12.5, 17.8, 22.2, 24.9, 25.7, 21.2, 14.8, 7.2, 0.4];
 function weatherOf(mid, ts = Date.now()) {
+  const sun = sunTimes(ts), d = WX.data && WX.data.m[mid], i = d ? Math.round((ts - d.t0) / HOUR) : -1;
+  if (d && i >= 0 && d.t[i] != null && d.s[i] != null) {
+    const { cond, wet } = wmo(d.c[i]), wind = Math.round((d.w[i] || 0) * 10) / 10;
+    return { t: Math.round(d.t[i]), summit: Math.round(d.s[i]), feels: Math.round(d.f[i] ?? d.s[i] - wind * 0.8), wind, cond, wet, sunset: sun.set, sunrise: sun.rise, live: true };
+  }
   const mt = MOUNTAIN[mid], k = kst(ts), r = rng(hash(`${mid}${k.y}-${k.m}-${k.d}`));
   const base = MONTH_T[k.m - 1] + (r() - 0.5) * 4;
   const diurnal = -3.2 * Math.cos(((k.h + k.mi / 60) - 14.5) / 24 * 2 * Math.PI);
@@ -190,10 +226,9 @@ function weatherOf(mid, ts = Date.now()) {
   const feels = Math.round(summit - wind * 0.8);
   const ci = r(), winter = k.m >= 11 || k.m <= 3;
   const cond = ci < 0.45 ? '맑음' : ci < 0.75 ? '구름 조금' : ci < 0.93 ? '흐림' : (winter ? '눈 조금' : '비 조금');
-  const sun = sunTimes(ts);
-  return { t, summit, feels, wind, cond, sunset: sun.set, sunrise: sun.rise };
+  return { t, summit, feels, wind, cond, wet: cond === '비 조금' ? 'rain' : cond === '눈 조금' ? 'snow' : null, sunset: sun.set, sunrise: sun.rise, live: false };
 }
-const wxIcon = c => c === '맑음' ? 'sun' : c === '눈 조금' ? 'snow' : c === '비 조금' ? 'rain' : 'cloud';
+const wxIcon = c => /눈/.test(c) ? 'snow' : /비|소나기|뇌우/.test(c) ? 'rain' : /맑음/.test(c) ? 'sun' : 'cloud';
 const isWinter = () => { const m = kst(Date.now()).m; return m >= 11 || m <= 3; };
 
 /* ---------- 회원 · 조건 비교 ---------- */

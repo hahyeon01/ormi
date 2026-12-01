@@ -159,10 +159,24 @@ Supabase는 카카오에 **이메일 · 닉네임 · 프로필 사진을 항상 
 | 휴대폰 본인인증(PASS) | 인증번호 `123456`으로 통과, 입력한 이름·번호를 그대로 저장 | 본인인증 대행사(PASS·NICE 등) 계약 + 서버에서 결과 검증 |
 | 비상연락처 알림 | 채팅방에 알리고, 본인에게 “비상연락처에 직접 연락하세요” 알림 | 문자 발송 붙이기 (아래) |
 | 위치 확인(제보·출석) | 위치 확인 없이 진행 (출석은 모임 당일에만 가능) | 브라우저 위치 권한 + 서버 거리 검사 |
-| 날씨 | 서울 월평균 기온·고도로 추정 (일몰 시각만 실제 계산) | 기상청 API |
 
 **문자 발송 붙이기**: Supabase **Edge Function**을 만들고, `meetup_members`의 `safety`가 `escalated`로 바뀔 때 **Database Webhook**으로 호출해서 `profile_private.em_phone`으로 문자 서비스 API를 부르면 돼요. 문자 서비스 키는 Edge Function의 Secrets에만 넣으세요.
 연결한 뒤에는 `supabase/schema.sql`의 `escalate_safety` 함수와 `js/screens.js`의 안부 확인 문구를 “보냈어요”로 바꾸세요.
+
+## 지도·날씨 (외부 서비스 · 키 없음)
+
+체험판과 실서비스 모두 그대로 동작하고, 따로 가입하거나 키를 넣을 필요가 없어요.
+
+| 기능 | 쓰는 서비스 | 받지 못하면 |
+| --- | --- | --- |
+| 코스 지도 (코스 상세 · 번개 상세) | [Leaflet](https://leafletjs.com) + [OpenStreetMap](https://www.openstreetmap.org) 지도. 오른쪽 위 버튼으로 **지형도**([OpenTopoMap](https://opentopomap.org)) 전환 | 실제 경로로 그린 그림을 보여 줘요 |
+| 코스 경로 · 거리 · 고도 · 시설 | `js/trails.js` (OpenStreetMap 등산로를 미리 받아 둔 파일) | — (앱 안에 들어 있음) |
+| 날씨 | [Open-Meteo](https://open-meteo.com) 예보 — 산 아래와 정상 고도 각각, 16일치, 30분마다 새로 받음 | 평년 기온으로 추정하고 “추정”이라고 표시해요 |
+
+- **코스 경로 다시 만들기**: `tools/build_trails.py`가 [BRouter](https://brouter.de)(OpenStreetMap 등산로 + SRTM 고도)로 경로를 받고, OpenStreetMap에서 경로 근처의 화장실·약수터·쉼터를 찾아 `js/trails.js`를 만들어요. 코스를 고치거나 더하려면 파일 위쪽 `WAYPOINTS`에 지점을 적고 `python3 tools/build_trails.py`를 실행하세요. 앱은 실행 중에 이 서비스들을 부르지 않아요.
+- **고도**: 지형 데이터는 바위 정상 높이를 조금 낮게 잡아서, 정상까지 가는 코스는 알려진 정상 높이(연주대 632m 등)에 맞춰 보정해요.
+- **이용 조건**: 지도 아래 출처 표기(© OpenStreetMap 등)는 지우지 마세요. OpenStreetMap 기본 지도 서버는 소규모 사용만 허용하니, 사용자가 많아지면 타일 제공 업체로 바꾸세요. Open-Meteo는 비상업적 이용이 무료예요. 상업 서비스로 운영하면 유료 플랜이 필요해요.
+- 기상청 모델은 지금 Open-Meteo에서 값을 주지 않아요. 기상청 자료를 직접 쓰려면 공공데이터포털 키와 Edge Function이 필요해요.
 
 ---
 
@@ -211,6 +225,7 @@ Supabase는 카카오에 **이메일 · 닉네임 · 프로필 사진을 항상 
 | 누른 뒤 뜨는 메시지 | `js/app.js` |
 | 오류 안내 문구 | `js/api.js` (`ERR`) |
 | 산·코스·뒤풀이 메뉴·제보 태그·맛집 이름 | `js/core.js` |
+| 코스 경로·시설 (지도에 그려지는 선) | `tools/build_trails.py`의 `WAYPOINTS`를 고친 뒤 다시 실행 |
 | 체험판 예시 번개·닉네임·제보·알림 | `js/seed.js` |
 | 실서비스 예시 데이터 | `supabase/seed.sql` (고친 뒤 SQL Editor에서 다시 실행) |
 | 서버가 보내는 알림·채팅방 안내 문구 | `supabase/schema.sql` (고친 뒤 다시 실행) |
@@ -226,9 +241,10 @@ index.html            셸: 좌측 사이드바 + 메인 컬럼 + 모바일 하�
 css/style.css         디자인 토큰(라이트/다크)과 컴포넌트
 js/config.js          Supabase 연결 설정 (비우면 체험판)
 js/icons.js           라인 아이콘
-js/core.js            상수(산·코스·메뉴·태그·맛집), 시간(KST)·일몰·날씨 계산, 참가 조건 비교
+js/core.js            상수(산·코스·메뉴·태그·맛집), 시간(KST)·일몰, 날씨(Open-Meteo), 참가 조건 비교
+js/trails.js          코스 실제 경로·고도·시설 (tools/build_trails.py로 만든 데이터)
 js/seed.js            체험판 예시 데이터
-js/map.js             코스 지도·고도 그래프·제보 사진·산 그래픽(SVG)
+js/map.js             코스 지도(Leaflet + OpenStreetMap, 대체 그림)·고도 그래프·제보 사진·산 그래픽
 js/ui.js              화면 상태, 공통 컴포넌트, 사이드바/상단 바/하단 메뉴
 js/api.js             데이터 계층: 체험판(브라우저 저장)과 실서비스(Supabase)를 같은 함수로 제공
 js/screens.js         화면
@@ -236,6 +252,7 @@ js/app.js             버튼 동작, 해시 라우터, 이벤트
 supabase/schema.sql   테이블 · 보안 정책 · 서버 함수 · 실시간 · 사진 저장소
 supabase/seed.sql     (선택) 실서비스용 예시 데이터
 supabase/functions/naver-userinfo/  네이버 로그인용 회원 정보 변환 (Edge Function)
+tools/build_trails.py 코스 경로 데이터 만들기 (한 번만 실행)
 assets/               Figma 템플릿에서 가져온 사진·아이콘 타일(웹용으로 줄임)
 ```
 
@@ -250,6 +267,7 @@ Figma “Trustworthy App Download (Community)” 파일의 Styles 프레임 값�
 
 ## 참고
 
-- 예시 회원·번개·제보·상호명은 모두 가상입니다.
+- 예시 회원·번개·제보·상호명은 모두 가상입니다. 코스 경로와 등산로 시설은 OpenStreetMap 실제 데이터입니다.
+- 지도·경로 데이터: © OpenStreetMap contributors (ODbL) · 지형도 © OpenTopoMap (CC-BY-SA) · 고도 SRTM · 날씨 Open-Meteo (CC BY 4.0)
 - 모집 마감 시각이 지나도 최소 인원이 안 되면 번개가 자동 취소됩니다.
 - `assets/`의 사진·아이콘은 Figma Community 템플릿에 들어 있던 이미지입니다. 외부에 공개 배포할 때는 템플릿 라이선스를 확인하세요.

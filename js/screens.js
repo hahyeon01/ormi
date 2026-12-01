@@ -333,7 +333,7 @@ function scrPreview() {
 function mtHeader(mid, tab) {
   const mt = MOUNTAIN[mid], w = weatherOf(mid), now = Date.now();
   const repN = S.reports.filter(r => r.m === mid && now - r.at < 3 * HOUR).length;
-  return `<div class="mt-head">${mountainArt(mid).replace('<svg ', '<svg class="ridge-mini" ')}<h1>${mt.name}<small>${mt.height}m</small></h1><p class="wx-items"><span>${icon(wxIcon(w.cond), 16)} <b>${w.t}°C</b></span><span>정상 체감 <b>${w.feels}°C</b></span><span>일몰 <b>${hm(w.sunset)}</b></span></p></div>
+  return `<div class="mt-head">${mountainArt(mid).replace('<svg ', '<svg class="ridge-mini" ')}<h1>${mt.name}<small>${mt.height}m</small></h1><p class="wx-items"><span>${icon(wxIcon(w.cond), 16)} <b>${w.t}°C</b></span><span>정상 체감 <b>${w.feels}°C</b></span><span>일몰 <b>${hm(w.sunset)}</b></span><span>${w.live ? 'Open-Meteo 예보' : '평년 기준 추정'}</span></p></div>
   <nav class="tabs" aria-label="${mt.name} 메뉴"><a href="#reports-${mid}"${tab === 'reports' ? ' aria-current="page"' : ''}>실시간 제보${repN ? ` <span class="cnt">${repN}</span>` : ''}</a><a href="#courses-${mid}"${tab === 'courses' ? ' aria-current="page"' : ''}>코스</a><a href="#gear-${mid}"${tab === 'gear' ? ' aria-current="page"' : ''}>준비물</a></nav>`;
 }
 
@@ -435,7 +435,9 @@ function gearList(mid, o = {}) {
   if (w.feels <= 0) { add('must', 'glove', '방한 장갑 · 넥워머', `정상 체감 ${w.feels}°C`); add('rec', 'bottle', '보온병', `정상 체감 ${w.feels}°C`); add('rec', 'jacket', '경량 패딩', '쉴 때 체온 유지'); }
   else if (w.feels <= 10) add('rec', 'jacket', '바람막이', `정상 체감 ${w.feels}°C`);
   if (w.t >= 25) { add('must', 'bottle', '물 1L 이상', `기온 ${w.t}°C`); add('rec', 'cap', '모자 · 선크림', '햇볕이 강해요'); }
-  if (w.cond === '비 조금' || w.cond === '눈 조금') add('must', 'jacket', '방수 재킷', `예보: ${w.cond}`);
+  if (w.wet) add('must', 'jacket', '방수 재킷', `예보: ${w.cond}`);
+  if (w.wet === 'snow') add('must', 'shoe', '아이젠', `예보: ${w.cond}`);
+  if (w.wind >= 8) add('rec', 'jacket', '바람막이', `정상 바람 ${w.wind}m/s`);
   const st = o.start || now, dur = (o.course ? o.course.min : 150) * MIN;
   if (st + dur + 30 * MIN > w.sunset || st < w.sunrise) add('must', 'flash', '헤드랜턴', `일몰 ${hm(w.sunset)}`);
   else if (isWinter()) add('rec', 'flash', '헤드랜턴', `일몰 ${hm(w.sunset)}`);

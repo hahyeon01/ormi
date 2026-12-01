@@ -167,9 +167,10 @@ function peopleAvatars(members, m) {
     return `<li><button type="button" class="pav${x.u === m.host ? ' is-host' : ''}" data-act="peek" data-name="${esc(name)}" aria-label="${esc(name)}">${avatar(pu, 'md')}</button></li>`;
   }).join('')}</ul>`;
 }
+const wxSrc = w => `<small class="wx-src">${w.live ? '예보 · <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a>' : '예보를 받지 못해 평년 기온으로 추정했어요'}</small>`;
 function wxLine(mid, ts) {
   const w = weatherOf(mid, ts);
-  return `<p class="wx-line">${icon(wxIcon(w.cond), 20)}<b>${w.t}°</b><span>${w.cond} · 정상 체감 ${w.feels}° · 일몰 ${hm(w.sunset)}</span></p>`;
+  return `<p class="wx-line">${icon(wxIcon(w.cond), 20)}<b>${w.t}°</b><span>${w.cond} · 정상 체감 ${w.feels}° · 바람 ${w.wind}m/s · 일몰 ${hm(w.sunset)}</span>${wxSrc(w)}</p>`;
 }
 
 /* 매너 점수 반원 게이지 (0–100, 기본 70 표시) */

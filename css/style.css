@@ -500,14 +500,44 @@ a.mcard:hover { border-color: var(--green); box-shadow: var(--shadow); }
 /* 코스 */
 .course-row { display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 14px; padding: 12px; align-items: center; }
 .course-row + .course-row { border-top: 1px solid var(--line-2); }
-.course-row .thumb { border-radius: 8px; overflow: hidden; border: 1px solid var(--line); }
+.course-row .thumb { border-radius: 8px; overflow: hidden; border: 1px solid var(--line); background: var(--map-bg); }
+.course-row .thumb svg { display: block; width: 100%; height: auto; }
 .course-row h3 { font-size: 16px; font-weight: 600; }
 .course-row .sub { font-size: 14px; color: var(--ink-2); }
 
 /* 지도 */
 .map-wrap { position: relative; border-radius: var(--r-card); overflow: hidden; border: 1px solid var(--line); background: var(--map-bg); }
-.map-wrap svg { display: block; width: 100%; height: auto; }
+.map-wrap svg.map-svg { display: block; width: 100%; height: auto; }
 .map-svg text { font-family: var(--font); }
+
+/* 실제 지도 (Leaflet + OpenStreetMap) — isolation으로 지도 안의 z-index가 상단 바·하단 메뉴 위로 올라오지 않게 */
+.lmap { position: relative; isolation: isolate; width: 100%; aspect-ratio: 340 / 220; }
+.lmap.is-live { min-height: 240px; background: var(--map-bg); font-family: var(--font); }
+.lmap .lm-case { stroke: var(--map-case); stroke-opacity: .95; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.lmap .lm-trail { stroke: var(--map-trail); fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.lmap .lm-trail.is-walk { stroke-dasharray: 8 6; }
+.lmap .lm-danger { stroke: var(--poi-danger); fill: none; stroke-dasharray: 2 7; stroke-linecap: round; }
+.lm-icon { display: grid; place-items: center; border-radius: 50%; border: 2px solid var(--map-case); color: #FFFFFF; font: 800 10px/1 var(--font); box-shadow: 0 1px 3px rgb(0 0 0 / .35); }
+.lm-poi.g-toilet { font-size: 8.5px; }
+.lm-end { background: var(--map-trail); color: var(--map-case); font-size: 11px; }
+.lm-peak { background: var(--map-trail); border: 0; border-radius: 0; box-shadow: none; clip-path: polygon(50% 0, 100% 100%, 0 100%); }
+.lm-rpin { background: none; border: 0; box-shadow: none; border-radius: 0; }
+.lm-rpin span { display: grid; place-items: center; width: 24px; height: 24px; background: var(--pin); border: 1.5px solid var(--pin-fg); border-radius: 50% 50% 50% 0; transform: rotate(-45deg); }
+.lm-rpin b { transform: rotate(45deg); color: var(--pin-fg); font-size: 11px; font-weight: 800; }
+.lmap .leaflet-tooltip.lm-label { background: var(--map-case); color: var(--map-label); border: 0; box-shadow: 0 1px 3px rgb(0 0 0 / .25); padding: 2px 7px; font: 700 11px var(--font); }
+.lmap .leaflet-tooltip.lm-label::before { display: none; }
+.lm-meet { background: var(--pin); color: var(--pin-fg); border: 1px solid var(--pin-fg); border-radius: var(--r-pill); padding: 4px 10px; font: 700 12px var(--font); }
+.lmap .leaflet-bar a, .lmap .leaflet-control-layers { background: var(--surface); color: var(--ink); border-color: var(--line); }
+.lmap .leaflet-control-layers-expanded { font: 500 13px var(--font); }
+.lmap .leaflet-popup-content-wrapper, .lmap .leaflet-popup-tip { background: var(--surface); color: var(--ink); }
+.lmap .leaflet-popup-content { font: 13px/1.5 var(--font); margin: 10px 14px; }
+.lmap .leaflet-control-attribution { font-size: 10px; }
+:root[data-theme="dark"] .lmap .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness(.88) contrast(.88) saturate(.7); }
+:root[data-theme="dark"] .lmap .leaflet-control-attribution { background: rgb(16 20 10 / .75); color: var(--muted); }
+:root[data-theme="dark"] .lmap .leaflet-control-attribution a, :root[data-theme="dark"] .lmap .leaflet-popup-content a { color: var(--accent); }
+:root[data-theme="dark"] .lmap .leaflet-control-scale-line { background: rgb(16 20 10 / .6); color: var(--ink); border-color: var(--ink-2); }
+.wx-src { flex-basis: 100%; font-size: 11px; color: var(--muted); }
+.wx-src a { color: inherit; text-decoration: underline; }
 .g-toilet { background: var(--poi-toilet); }
 .g-water { background: var(--poi-water); }
 .g-shelter { background: var(--poi-shelter); }

@@ -417,6 +417,7 @@ function render(keep) {
   $('#side').innerHTML = sideHTML(out);
   $('#topbar').innerHTML = mode === 'landing' ? '' : topHTML(out, mode);
   $('#gnb').innerHTML = mode === 'app' ? gnbHTML(out.tab) : '';
+  mountMaps();                                                       // 코스 지도를 OpenStreetMap 실제 지도로
   document.title = r.name === 'welcome' ? '오르미' : `${out.title} · 오르미`;
   if (keep) window.scrollTo(0, sy); else if (_last !== h) window.scrollTo(0, 0);
   _last = h;
@@ -474,6 +475,7 @@ async function tick() {
       if (r.name === 'chat' && meet(r.id)) await API.loadChat(r.id);
     } catch (e) { /* 다음 주기에 다시 시도 */ }
   }
+  await wxLoad();                                                    // 날씨 예보는 30분마다 새로
   dataChanged();
 }
 
@@ -487,6 +489,7 @@ async function tick() {
   }
   BOOTED = true;
   render();
+  wxLoad().then(fresh => { if (fresh) dataChanged(); });            // 날씨 예보를 받으면 다시 그림
   if (API.authError) toast(API.authError);
   setInterval(tick, 60000);
 })();
