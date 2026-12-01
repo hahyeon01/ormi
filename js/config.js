@@ -14,5 +14,5 @@ window.OREUMI_CONFIG = {
 
   // 설정을 마친 소셜 로그인만 적어요. 적은 순서대로 버튼이 나와요. 예: ['kakao', 'naver', 'google']
   // 구글·카카오·애플은 Supabase 기본 공급자, 네이버는 커스텀 공급자(custom:naver)로 연결해요. 설정 방법은 README 3단계.
-  oauthProviders: ['google']
+  oauthProviders: ['google', 'kakao']
 };
