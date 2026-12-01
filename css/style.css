@@ -331,9 +331,6 @@ body[data-mode="landing"] .topbar { display: none; }
 .av img { width: 100%; height: 100%; object-fit: cover; }
 .av.sm { width: 26px; height: 26px; font-size: 11px; }
 .av.lg { width: 64px; height: 64px; font-size: 24px; }
-.av-stack { display: flex; }
-.av-stack .av { border: 2px solid var(--surface); margin-left: -8px; }
-.av-stack .av:first-child { margin-left: 0; }
 .av.md { width: 40px; height: 40px; font-size: 15px; }
 /* 참가자 아바타 + 이름 말풍선 (마우스 오버 · 포커스 · 탭) */
 .pavs { display: flex; flex-wrap: wrap; gap: 10px; }

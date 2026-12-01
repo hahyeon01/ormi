@@ -155,7 +155,7 @@ function meetupCard(m, o = {}) {
     <h3>${esc(m.title)}</h3>
     <p class="mcard-meta">${esc(c.short)} · ${LEVELS[m.level]} · ${durLabel(c.min)}</p>
     <p class="mcard-party">${icon('utensils', 16)}<span>${esc(menu)}</span></p>
-    <div class="mcard-foot"><span class="av-stack">${conf.slice(0, 4).map(x => avatar(S.users[x.u], 'sm')).join('')}</span><span class="cnt">${conf.length}/${m.max}명</span></div>
+    <div class="mcard-foot"><span class="cnt">${conf.length}/${m.max}명</span></div>
     ${ok ? '' : `<p class="mcard-why">${icon('lock', 14)} ${esc(ck.filter(x => !x.ok).map(x => x.k).join('·'))} 조건이 맞지 않아요</p>`}
   </${tag}>`;
 }
