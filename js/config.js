@@ -9,8 +9,8 @@
  * Secret key(sb_secret_…)나 service_role 키는 절대 여기에 넣지 마세요.
  */
 window.OREUMI_CONFIG = {
-  supabaseUrl: '',        // 예: 'https://abcdefghijklmn.supabase.co'
-  supabaseAnonKey: '',    // 예: 'sb_publishable_xxxxxxxx' 또는 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...'
+  supabaseUrl: 'https://ufjmzmqmisprgwbvejvn.supabase.co',        // 예: 'https://abcdefghijklmn.supabase.co'
+  supabaseAnonKey: 'sb_publishable_RdvqaJMWmt6H3pxptRZ-8Q_M4FXgCp5',    // 예: 'sb_publishable_xxxxxxxx' 또는 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...'
 
   // 설정을 마친 소셜 로그인만 적어요. 적은 순서대로 버튼이 나와요. 예: ['kakao', 'naver', 'google']
   // 구글·카카오·애플은 Supabase 기본 공급자, 네이버는 커스텀 공급자(custom:naver)로 연결해요. 설정 방법은 README 3단계.
