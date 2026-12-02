@@ -14,5 +14,9 @@ window.OREUMI_CONFIG = {
 
   // 설정을 마친 소셜 로그인만 적어요. 적은 순서대로 버튼이 나와요. 예: ['kakao', 'naver', 'google']
   // 구글·카카오·애플은 Supabase 기본 공급자, 네이버는 커스텀 공급자(custom:naver)로 연결해요. 설정 방법은 README 3단계.
-  oauthProviders: ['google', 'kakao', 'naver']
+  oauthProviders: ['google', 'kakao', 'naver'],
+
+  // (선택) 휴대폰 본인인증(PASS)을 실제로 연결: 포트원 콘솔의 상점 아이디와 본인인증 채널 키. 둘 다 공개돼도 괜찮아요.
+  // 비워 두면 체험용 본인인증(인증번호 123456)으로 동작해요. 설정 방법은 README 6단계.
+  portone: { storeId: '', channelKey: '' }
 };

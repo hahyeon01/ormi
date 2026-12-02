@@ -98,7 +98,15 @@ function scrSignup() {
   }
   const head = `<div class="wiz-head"><span class="count">${s.step + 1}/${SU_STEPS.length}</span><div class="wiz-steps">${SU_STEPS.map((_, i) => `<i class="${i <= s.step ? 'on' : ''}"></i>`).join('')}</div></div>`;
   let body = '';
-  if (s.step === 0) {
+  if (s.step === 0 && API.identity) {                                // 실제 휴대폰 본인인증 (포트원)
+    body = `<div class="page-head"><h1>휴대폰 본인인증</h1><p>본인 명의 휴대폰으로 PASS 앱이나 문자로 인증해요. 이름·생년월일·성별은 인증 결과로 들어가요.</p></div>
+    <div class="card pad stack-lg">
+      ${p.verified ? `<div class="callout ok">${icon('checkCircle')}<div><b>${esc(p.name)}님 · ${p.birthYear}년생 · 인증 완료${p.test ? ' (테스트)' : ''}</b><p>다시 인증하려면 아래 버튼을 눌러 주세요.</p></div></div>` : ''}
+      <ul class="ledger"><li>만 19세 이상만 가입할 수 있어요.</li><li>한 사람당 한 계정만 만들 수 있어요.</li><li>인증 정보는 가입 확인과 참가 조건 비교에만 써요.</li></ul>
+      <button class="btn btn-block" data-act="passStart">${icon('shield', 18)} ${p.verified ? '다시 인증하기' : '휴대폰 본인인증 하기'}</button>
+      ${errBox(p.err)}
+    </div>`;
+  } else if (s.step === 0) {
     body = `<div class="page-head"><h1>휴대폰 본인인증</h1></div>
     <div class="card pad stack-lg">
       <div class="field"><label for="su-name">이름</label><input id="su-name" class="input" autocomplete="name" data-bind="signup.pass.name" value="${esc(p.name)}"></div>
@@ -132,7 +140,7 @@ function scrSignup() {
     <div class="card pad stack"><label class="check"><input type="checkbox" ${all ? 'checked' : ''} data-change="suAll"><span><b>전체 동의</b></span></label><hr class="divider">
       ${row('svc', true, '서비스 이용약관')}${row('priv', true, '개인정보 수집·이용')}${row('loc', true, '위치기반 서비스')}${row('safe', true, '안전 수칙 (성희롱·음주 강요·노쇼 시 이용 제한)')}${row('mkt', false, '이벤트·혜택 알림')}</div>`;
   }
-  const foot = s.step === 0 ? '' : `<div class="wiz-foot"><button class="btn btn-ghost" data-act="suPrev">이전</button><button class="btn" data-act="suNext">${s.step === 5 ? '가입 완료' : '다음'}</button></div>`;
+  const foot = s.step === 0 && !(API.identity && s.pass.verified) ? '' : s.step === 0 ? '<div class="wiz-foot"><button class="btn btn-block" data-act="suNext">다음</button></div>' : `<div class="wiz-foot"><button class="btn btn-ghost" data-act="suPrev">이전</button><button class="btn" data-act="suNext">${s.step === 5 ? '가입 완료' : '다음'}</button></div>`;
   return { mode: 'auth', title: '회원가입', back: 'login', html: `<div class="auth">${head}${errBox(s.err)}${body}${foot}</div>` };
 }
 

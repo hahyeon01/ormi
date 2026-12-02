@@ -166,6 +166,50 @@ ACT.passVerify = () => {
     s.step = 1; toast('본인인증을 완료했어요'); refresh(); scrollTop();
   });
 };
+/* 실제 휴대폰 본인인증 (포트원 연결 시) */
+const IDENTITY_FAIL = {
+  underage: '만 19세 이상만 가입할 수 있어요.',
+  reused: '이미 사용한 본인인증이에요. 다시 인증해 주세요.',
+  not_verified: '본인인증이 끝나지 않았어요. 다시 해 주세요.',
+  not_found: '본인인증 내역을 찾지 못했어요. 다시 해 주세요.',
+  missing_fields: '인증 결과에 생년월일·성별이 없어요. 휴대폰 인증으로 다시 해 주세요.',
+  test_channel: '테스트 인증은 쓸 수 없어요. 운영자에게 문의해 주세요.',
+  login_required: '로그인이 만료됐어요. 다시 로그인해 주세요.',
+  not_configured: '본인인증 설정이 끝나지 않았어요. 운영자에게 문의해 주세요.'
+};
+function applyIdentity(r) {
+  const s = UI.signup || (UI.signup = newSignup(null)), p = s.pass;
+  if (r.ok) {
+    Object.assign(p, { name: r.name, phone: r.phone, birthYear: r.birthYear, gender: r.gender, verified: true, test: !!r.test, err: '' });
+    s.step = 1; toast(r.test ? '본인인증을 완료했어요 (테스트 인증)' : '본인인증을 완료했어요'); refresh(); scrollTop();
+    return;
+  }
+  if (r.reason === 'duplicate') {
+    openSheet(`<h2>이미 가입된 회원이에요</h2><p class="sheet-sub">한 사람당 한 계정만 만들 수 있어요. 원래 쓰던 계정으로 로그인해 주세요.</p><button class="btn btn-block" data-act="relogin">다른 계정으로 로그인</button>`);
+    return;
+  }
+  p.err = IDENTITY_FAIL[r.reason] || '본인인증 결과를 확인하지 못했어요. 다시 해 주세요.';
+  refresh();
+}
+ACT.passStart = () => run(async () => {
+  const p = UI.signup.pass; p.err = '';
+  let r;
+  try { r = await API.startIdentity(); }
+  catch (e) { p.err = e.message; refresh(); return; }
+  if (r !== 'redirect') applyIdentity(r);
+});
+/* 모바일 본인인증 창에서 돌아왔을 때 이어서 확인 */
+function resumeIdentity() {
+  const pi = API.pendingIdentity; API.pendingIdentity = null;
+  if (!pi || !LIVE || !S.authId || S.session) return;          // 로그인 전이거나 이미 가입을 마침
+  if (!UI.signup) UI.signup = newSignup(null);
+  go('signup');
+  if (pi.code) { UI.signup.pass.err = `본인인증을 마치지 못했어요.${pi.message ? ` (${pi.message})` : ''}`; refresh(); return; }
+  run(async () => {
+    try { applyIdentity(await API.confirmIdentity(pi.id)); }
+    catch (e) { UI.signup.pass.err = e.message; refresh(); }
+  });
+}
 ACT.passExisting = ds => run(async () => { closeSheet(); const s = UI.signup; await API.signInAs(ds.id, s && s.provider); afterLogin('로그인했어요'); });
 ACT.relogin = () => run(async () => { closeSheet(); await API.signOut(); resetUI(); go('login'); });
 ACT.suPrev = () => { const s = UI.signup; s.err = ''; s.step = Math.max(0, s.step - 1); refresh(); scrollTop(); };
@@ -187,8 +231,8 @@ ACT.suNext = () => {
 };
 function finishSignup() {
   const s = UI.signup, p = s.pass, b = digits(p.birth), g = digits(p.gd);
-  const d = {
-    nickname: s.nickname.trim(), name: p.name.trim(), birthYear: birthYearOf(b, g), gender: g === '1' || g === '3' ? 'M' : 'F',
+  const d = {   // 실제 본인인증을 했으면 인증 결과 값 (서버도 앱이 보낸 값 대신 인증 결과를 씀)
+    nickname: s.nickname.trim(), name: p.name.trim(), birthYear: p.verified ? p.birthYear : birthYearOf(b, g), gender: p.verified ? p.gender : (g === '1' || g === '3' ? 'M' : 'F'),
     region: s.region, exp: s.exp, pace: s.pace, drink: s.drink, menus: [...s.menus], dislikes: s.dislikes, hue: s.hue, photo: s.photo,
     phone: digits(p.phone), em: { name: s.em.name.trim(), relation: s.em.relation, phone: s.em.phone.trim() },
     prefs: { approve: true, cancel: true, safety: true, report: true, marketing: !!s.terms.mkt }, provider: s.provider
@@ -489,6 +533,7 @@ async function tick() {
   }
   BOOTED = true;
   render();
+  resumeIdentity();                                                 // 모바일 본인인증 창에서 돌아온 경우
   wxLoad().then(fresh => { if (fresh) dataChanged(); });            // 날씨 예보를 받으면 다시 그림
   if (API.authError) toast(API.authError);
   setInterval(tick, 60000);

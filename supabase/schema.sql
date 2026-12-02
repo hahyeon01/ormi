@@ -192,6 +192,26 @@ create table if not exists public.alerts (
   primary key (user_id, key)
 );
 
+-- 휴대폰 본인인증 결과 (포트원 연결 시). Edge Function identity-verify가 포트원에서 직접 확인한 값만 들어감
+create table if not exists public.identity_checks (
+  user_id         uuid primary key,                       -- auth.users.id (가입을 마치기 전에 인증하므로 profiles와 연결하지 않음)
+  verification_id text not null unique,                   -- 포트원 본인인증 번호 (한 계정에서만 쓸 수 있음)
+  real_name       text not null,
+  birth_date      date not null,
+  gender          text not null check (gender in ('F', 'M')),
+  phone           text not null default '',
+  identity_hash   text,                                   -- CI·DI의 SHA-256 (같은 사람 중복 가입 확인용 · 원문은 저장하지 않음)
+  is_test         boolean not null default false,         -- 포트원 테스트 채널로 한 인증
+  verified_at     timestamptz not null default now()
+);
+create unique index if not exists identity_checks_hash_key on public.identity_checks (identity_hash) where identity_hash is not null;
+
+-- 서비스 설정 (SQL Editor에서만 바꿈). require_identity = 'on'이면 휴대폰 본인인증 없이 가입할 수 없음
+create table if not exists public.app_settings (
+  key   text primary key,
+  value text not null
+);
+
 -- ---------------------------------------------------------------------
 -- 2. 도우미 함수
 -- ---------------------------------------------------------------------
@@ -753,19 +773,57 @@ begin
   end if;
 end $$;
 
+-- 본인인증 결과 저장 (Edge Function identity-verify만 service_role로 호출)
+-- 돌려주는 값: 'ok' 저장함 · 'underage' 만 19세 미만 · 'duplicate' 같은 사람(또는 같은 휴대폰 번호)으로 가입한 회원이 있음
+--             'reused' 다른 계정에서 이미 쓴 본인인증 번호
+create or replace function public.record_identity(p jsonb) returns text
+language plpgsql security definer set search_path = public as $$
+declare
+  v_uid   uuid := (p ->> 'user_id')::uuid;
+  v_birth date := (p ->> 'birth_date')::date;
+  v_hash  text := nullif(p ->> 'identity_hash', '');
+  v_phone text := coalesce(p ->> 'phone', '');
+begin
+  if v_uid is null or v_birth is null or coalesce(p ->> 'verification_id', '') = '' or coalesce(p ->> 'name', '') = '' then
+    raise exception '본인인증 결과가 올바르지 않아요';
+  end if;
+  if v_birth > ((now() at time zone 'Asia/Seoul')::date - interval '19 years')::date then return 'underage'; end if;
+  if exists (select 1 from identity_checks where verification_id = p ->> 'verification_id' and user_id <> v_uid) then return 'reused'; end if;
+  if (v_hash is not null and exists (
+        select 1 from identity_checks c join profiles pr on pr.id = c.user_id and not pr.deleted
+        where c.identity_hash = v_hash and c.user_id <> v_uid))
+     or (v_phone <> '' and exists (select 1 from profile_private where phone = v_phone and id <> v_uid)) then
+    return 'duplicate';
+  end if;
+  -- 같은 사람이 가입을 마치지 않은 다른 계정에 남긴 인증은 지움 (한 사람은 한 계정으로만 가입)
+  if v_hash is not null then delete from identity_checks where identity_hash = v_hash and user_id <> v_uid; end if;
+  insert into identity_checks (user_id, verification_id, real_name, birth_date, gender, phone, identity_hash, is_test, verified_at)
+  values (v_uid, p ->> 'verification_id', p ->> 'name', v_birth, p ->> 'gender', v_phone, v_hash, coalesce((p ->> 'is_test')::boolean, false), now())
+  on conflict (user_id) do update set
+    verification_id = excluded.verification_id, real_name = excluded.real_name, birth_date = excluded.birth_date, gender = excluded.gender,
+    phone = excluded.phone, identity_hash = excluded.identity_hash, is_test = excluded.is_test, verified_at = now();
+  return 'ok';
+end $$;
+
 -- 가입 마무리: 공개 프로필과 비공개 정보를 한 번에 저장 (본인인증 후 호출)
+-- 포트원 본인인증을 했으면 이름·생년·성별·휴대폰은 앱이 보낸 값 대신 서버가 확인한 값을 씀
 create or replace function public.create_profile(p jsonb) returns void
 language plpgsql security definer set search_path = public as $$
 declare
   v_uid uuid := auth.uid();
+  v_id  identity_checks;
 begin
   if v_uid is null then raise exception '로그인이 필요해요'; end if;
   if exists (select 1 from profiles where id = v_uid and not deleted) then raise exception '이미 가입을 마쳤어요'; end if;
+  select * into v_id from identity_checks where user_id = v_uid;
+  if v_id.user_id is null and exists (select 1 from app_settings where key = 'require_identity' and value = 'on') then
+    raise exception '휴대폰 본인인증을 먼저 해 주세요';
+  end if;
   -- 탈퇴했는데 로그인 계정이 남아 있던 경우: 같은 행을 새 회원 정보로 덮어써서 다시 가입할 수 있게 함
   delete from profile_private where id = v_uid;
   insert into profiles (id, nickname, birth_year, gender, region, exp, pace, drink, menus, dislikes, hue, photo_url, prefs, verified)
   values (
-    v_uid, trim(p ->> 'nickname'), (p ->> 'birth_year')::int, p ->> 'gender',
+    v_uid, trim(p ->> 'nickname'), coalesce(extract(year from v_id.birth_date)::int, (p ->> 'birth_year')::int), coalesce(v_id.gender, p ->> 'gender'),
     coalesce(p ->> 'region', ''), coalesce((p ->> 'exp')::int, 0), coalesce(p ->> 'pace', '보통'), coalesce(p ->> 'drink', '가볍게'),
     array(select jsonb_array_elements_text(coalesce(p -> 'menus', '[]'::jsonb))), left(coalesce(p ->> 'dislikes', ''), 60),
     coalesce((p ->> 'hue')::int, 92), p ->> 'photo_url',
@@ -777,7 +835,7 @@ begin
     hue = excluded.hue, photo_url = excluded.photo_url, prefs = excluded.prefs, verified = true,
     score = 70, hikes = 0, praise = '{}'::jsonb, deleted = false, created_at = now();
   insert into profile_private (id, real_name, phone, em_name, em_relation, em_phone)
-  values (v_uid, coalesce(p ->> 'real_name', ''), coalesce(p ->> 'phone', ''), coalesce(p ->> 'em_name', ''),
+  values (v_uid, coalesce(v_id.real_name, p ->> 'real_name', ''), coalesce(nullif(v_id.phone, ''), p ->> 'phone', ''), coalesce(p ->> 'em_name', ''),
           coalesce(p ->> 'em_relation', '가족'), coalesce(p ->> 'em_phone', ''));
 end $$;
 
@@ -811,6 +869,7 @@ begin
   delete from votes where user_id = v_uid;
   delete from alerts where user_id = v_uid;
   delete from profile_private where id = v_uid;
+  delete from identity_checks where user_id = v_uid;
   update profiles
   set deleted = true, nickname = 'x' || left(replace(v_uid::text, '-', ''), 9), photo_url = null,
       menus = '{}', dislikes = '', region = ''
@@ -897,11 +956,13 @@ alter table public.mileage         enable row level security;
 alter table public.reviews         enable row level security;
 alter table public.abuse_reports   enable row level security;
 alter table public.alerts          enable row level security;
+alter table public.identity_checks enable row level security;   -- 정책 없음: 앱에서는 읽지도 쓰지도 못함 (서버 함수만)
+alter table public.app_settings    enable row level security;
 
 -- 기본으로 열려 있는 권한을 거두고, 필요한 것만 다시 줌 (점수·마일리지 같은 열은 직접 못 고침)
 revoke all on public.profiles, public.profile_private, public.meetups, public.meetup_members, public.votes,
   public.chat_messages, public.reports, public.report_helpful, public.notifications, public.mileage,
-  public.reviews, public.abuse_reports, public.alerts from anon, authenticated;
+  public.reviews, public.abuse_reports, public.alerts, public.identity_checks, public.app_settings from anon, authenticated;
 
 -- 프로필 생성은 create_profile 함수로만 (나이대·성별·점수는 직접 못 고침)
 grant select on public.profiles to authenticated;
@@ -1000,6 +1061,9 @@ revoke all on function public.on_meetup_insert() from public, anon, authenticate
 revoke all on function public.on_report_insert() from public, anon, authenticated;
 revoke all on function public.on_helpful_insert() from public, anon, authenticated;
 revoke all on function public.on_meetup_update() from public, anon, authenticated;
+-- 본인인증 결과 저장은 Edge Function(service_role)만
+revoke all on function public.record_identity(jsonb) from public, anon, authenticated;
+grant execute on function public.record_identity(jsonb) to service_role;
 
 revoke all on function public.is_member(uuid) from public, anon;
 grant execute on function public.is_member(uuid) to authenticated;

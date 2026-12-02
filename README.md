@@ -126,6 +126,45 @@ Supabase는 카카오에 **이메일 · 닉네임 · 프로필 사진을 항상 
    select cron.schedule('oreumi-sweep', '* * * * *', 'select public.sweep()');
    ```
 
+### 6. (선택) 휴대폰 본인인증(PASS) 연결 — 포트원
+
+연결하지 않으면 가입 첫 단계의 본인인증은 체험용이에요. 인증번호 `123456`으로 통과하고, 입력한 이름·번호를 그대로 저장해요.
+[포트원](https://portone.io)을 연결하면 실제 본인인증 창(PASS 앱·문자)으로 인증해요. 서버(Edge Function `identity-verify`)가 포트원에서 결과를 직접 확인하고, 그 이름·생년월일·성별·휴대폰만 저장해요.
+
+> **먼저 알아 두세요**
+> - 실제 사람을 인증하려면 **사업자등록**과 본인인증 대행사(다날·KCP·KG이니시스) **계약**이 필요해요. 실제 인증은 건당 요금이 있어요(계약 조건에 따라 다름).
+> - 포트원 콘솔 가입은 무료예요. 계약 전에는 **테스트 채널**로 같은 흐름을 끝까지 시험할 수 있어요. 테스트 채널은 실제 인증이 아니에요. 포트원 안내 기준으로 KCP 테스트 채널은 문자가 오지 않고 아무 숫자 6자리로 통과해요.
+
+**1. 포트원 준비** ([본인인증 연동 안내](https://developers.portone.io/opi/ko/extra/identity-verification/readme-v2?v=v2))
+1. [포트원 관리자 콘솔](https://admin.portone.io)에 가입해요.
+2. **연동 정보**에서 **상점 아이디**(`store-…`)를 복사해요.
+3. 같은 화면 **식별코드 · API Keys → V2 API**에서 **API Secret**을 발급해요. 비밀 값이니 대화창·GitHub·`config.js`에 넣지 마세요.
+4. **채널 관리**에서 채널을 추가해요. 환경 **테스트**, 채널 속성 **본인인증**, 대행사(예: KCP)를 고르고 **채널 키**(`channel-key-…`)를 복사해요.
+
+**2. Supabase**
+1. SQL Editor에서 `supabase/schema.sql` 전체를 다시 실행해요. 본인인증 결과 표(`identity_checks`)와 저장 함수가 추가돼요.
+2. Edge Function `identity-verify`를 올려요. 네이버와 같은 방법(**Edge Functions → Deploy a new function → Via Editor**)으로 이름 `identity-verify`, 내용은 `supabase/functions/identity-verify/index.ts`예요. 올린 뒤 함수 상세 화면에서 **JWT 검증을 꺼요**. 로그인 회원은 함수 안에서 직접 확인해요.
+   CLI: `supabase functions deploy identity-verify --no-verify-jwt --project-ref <project-ref>`
+3. **Edge Functions → Secrets**에 두 값을 넣어요: `PORTONE_API_SECRET`(API Secret), `PORTONE_STORE_ID`(상점 아이디)
+
+**3. 앱** — `js/config.js`에 공개 값 두 개를 적고 커밋·푸시해요.
+```js
+portone: { storeId: 'store-…', channelKey: 'channel-key-…' }
+```
+가입 첫 단계가 **휴대폰 본인인증 하기** 버튼으로 바뀌어요. PC는 팝업, 모바일은 인증창으로 이동했다가 돌아와요.
+
+**4. (권장) 서버에서 본인인증 강제** — 켜면 본인인증 없이 가입하는 요청을 서버가 거절해요.
+```sql
+insert into public.app_settings values ('require_identity', 'on') on conflict (key) do update set value = 'on';
+```
+
+**5. 실제 인증으로 바꾸기**
+- 포트원 콘솔에서 비즈니스(사업자) 정보를 등록하고, 본인인증 대행사와 계약한 뒤 **실연동 채널**을 추가해요. `config.js`의 `channelKey`를 실연동 채널 키로 바꿔요.
+- Secrets에 `PORTONE_LIVE_ONLY` = `true`를 추가해요. 테스트 채널로 한 인증을 거절해요.
+- 다날은 CI·통신사·전화번호 제공을 계약할 때 함께 신청해야 해요. KCP는 KCP 상점관리자 → 부가서비스 → 휴대폰본인확인에서 **신규 연동방식(V2) 사용**을 켜야 해요.
+
+**저장하는 정보**: 이름·생년월일·성별·휴대폰은 본인만 볼 수 있어요. CI·DI(사람마다 고유한 값)는 원문 대신 해시만 저장해서, 같은 사람이 여러 계정을 만들지 못하게 해요. 만 19세 미만은 서버에서 거절해요. 테스트 채널 인증은 값이 가짜일 수 있어서 사람 단위 중복은 확인하지 않고, 휴대폰 번호 중복만 확인해요.
+
 ### 문제가 생기면
 
 | 증상 | 확인할 것 |
@@ -140,6 +179,9 @@ Supabase는 카카오에 **이메일 · 닉네임 · 프로필 사진을 항상 
 | 구글 화면에 “액세스 차단됨” | 동의 화면이 테스트 상태면 테스트 사용자로 등록하거나 앱 게시 |
 | 인증 메일이 안 와요 | 2단계 **이메일 가입** (Confirm email 끄기 또는 SMTP 연결) |
 | 사진 업로드 실패 | Storage에 `photos` 버킷이 있는지. 없으면 Storage → New bucket에서 이름 `photos`, Public으로 만들고 schema.sql을 다시 실행 |
+| 본인인증 창이 안 떠요 · “본인인증을 마치지 못했어요” | `config.js`의 `portone.storeId` · `channelKey`, 포트원 채널 속성이 **본인인증**인지 |
+| “본인인증 결과를 확인하지 못했어요” | `identity-verify` 함수가 올라갔는지, JWT 검증이 꺼져 있는지. Edge Functions → identity-verify → Logs 확인 |
+| “본인인증 설정이 끝나지 않았어요” | Secrets의 `PORTONE_API_SECRET`(V2 API Secret)이 맞는지 |
 | 다른 사람 채팅이 바로 안 보여요 | Database → Publications → `supabase_realtime`에 `chat_messages`가 있는지 |
 | SQL 실행 중 오류 | 오류 메시지 전체를 복사해 두고 해당 줄을 확인 |
 
@@ -147,7 +189,7 @@ Supabase는 카카오에 **이메일 · 닉네임 · 프로필 사진을 항상 
 
 ## 데이터와 보안
 
-- **테이블**: 회원 공개 프로필(`profiles`), 본인만 보는 정보(`profile_private`: 실명·휴대폰·비상연락처), 번개(`meetups`), 참가자(`meetup_members`), 메뉴 투표(`votes`), 채팅(`chat_messages`), 제보(`reports`, `report_helpful`), 알림(`notifications`), 마일리지(`mileage`), 산행 후 평가(`reviews`), 신고(`abuse_reports`), 새 번개 알림 설정(`alerts`)
+- **테이블**: 회원 공개 프로필(`profiles`), 본인만 보는 정보(`profile_private`: 실명·휴대폰·비상연락처), 번개(`meetups`), 참가자(`meetup_members`), 메뉴 투표(`votes`), 채팅(`chat_messages`), 제보(`reports`, `report_helpful`), 알림(`notifications`), 마일리지(`mileage`), 산행 후 평가(`reviews`), 신고(`abuse_reports`), 새 번개 알림 설정(`alerts`), 휴대폰 본인인증 결과(`identity_checks`: 서버 함수만 읽고 씀), 서비스 설정(`app_settings`)
 - **모든 테이블에 RLS**가 켜져 있어요. 채팅은 참가가 확정된 사람만 읽고 쓸 수 있고, 휴대폰·비상연락처는 본인만 볼 수 있어요.
 - **매너 점수 · 마일리지 · 참가 승인 · 출석 · 하산 체크**는 브라우저에서 직접 바꿀 수 없고, 조건을 검사하는 서버 함수(RPC)로만 바뀌어요.
 - **사진**(프로필·제보)은 Storage `photos` 버킷에 저장돼요. 읽기는 공개, 올리기는 본인 폴더에만, 3MB 이하 jpg·png·webp.
@@ -156,7 +198,7 @@ Supabase는 카카오에 **이메일 · 닉네임 · 프로필 사진을 항상 
 
 | 기능 | 지금 동작 | 실제로 하려면 |
 | --- | --- | --- |
-| 휴대폰 본인인증(PASS) | 인증번호 `123456`으로 통과, 입력한 이름·번호를 그대로 저장 | 본인인증 대행사(PASS·NICE 등) 계약 + 서버에서 결과 검증 |
+| 휴대폰 본인인증(PASS) | 포트원을 연결하지 않으면 인증번호 `123456`으로 통과하고 입력한 이름·번호를 그대로 저장 | 6단계: 포트원 연결 (서버 검증까지 구현됨). 실제 사람 인증은 사업자등록 + 대행사 계약 필요 |
 | 비상연락처 알림 | 채팅방에 알리고, 본인에게 “비상연락처에 직접 연락하세요” 알림 | 문자 발송 붙이기 (아래) |
 | 위치 확인(제보·출석) | 위치 확인 없이 진행 (출석은 모임 당일에만 가능) | 브라우저 위치 권한 + 서버 거리 검사 |
 
@@ -251,7 +293,8 @@ js/screens.js         화면
 js/app.js             버튼 동작, 해시 라우터, 이벤트
 supabase/schema.sql   테이블 · 보안 정책 · 서버 함수 · 실시간 · 사진 저장소
 supabase/seed.sql     (선택) 실서비스용 예시 데이터
-supabase/functions/naver-userinfo/  네이버 로그인용 회원 정보 변환 (Edge Function)
+supabase/functions/naver-userinfo/   네이버 로그인용 회원 정보 변환 (Edge Function)
+supabase/functions/identity-verify/  휴대폰 본인인증 결과 확인·저장 (Edge Function)
 tools/build_trails.py 코스 경로 데이터 만들기 (한 번만 실행)
 assets/               Figma 템플릿에서 가져온 사진·아이콘 타일(웹용으로 줄임)
 ```

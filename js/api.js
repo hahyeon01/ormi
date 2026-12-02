@@ -12,7 +12,7 @@ const API = LIVE ? createLiveAPI() : createLocalAPI();
    체험판 (브라우저 저장)
    ===================================================================== */
 function createLocalAPI() {
-  const A = { mode: 'local', providers: ['kakao', 'naver', 'google', 'apple'] };
+  const A = { mode: 'local', identity: false, providers: ['kakao', 'naver', 'google', 'apple'] };
   const fail = msg => { throw new Error(msg); };
 
   /* 호스트 응답 (체험판에서는 잠시 뒤 자동 승인 · 체험 모드 버튼으로 승인/거절) */
@@ -242,7 +242,8 @@ function createLocalAPI() {
    ===================================================================== */
 function createLiveAPI() {
   const A = {
-    mode: 'live', sb: null, authError: '',
+    mode: 'live', sb: null, authError: '', pendingIdentity: null,
+    identity: !!(CFG.portone && CFG.portone.storeId && CFG.portone.channelKey),   // 포트원 휴대폰 본인인증 연결 여부
     providers: (CFG.oauthProviders || []).filter(p => ['kakao', 'naver', 'google', 'apple'].includes(p))
   };
   let sb = null, authUser = null, channel = null, reloadTimer = null, pendingNote = null;
@@ -377,14 +378,22 @@ function createLiveAPI() {
   async function afterSignIn(user) { authUser = user; await A.reload(); await A.sweep(); subscribe(); }
 
   const SUPABASE_JS = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.117.3/dist/umd/supabase.js';
-  const loadScript = src => new Promise((res, rej) => {
+  const PORTONE_SDK = 'https://cdn.portone.io/v2/browser-sdk.js', IV_KEY = 'oreumi.iv';
+  const loadScript = (src, what = 'Supabase 라이브러리') => new Promise((res, rej) => {
     const el = document.createElement('script');
     el.src = src; el.onload = res;
-    el.onerror = () => rej(new Error('Supabase 라이브러리를 불러오지 못했어요. 인터넷 연결을 확인해 주세요.'));
+    el.onerror = () => rej(new Error(`${what}를 불러오지 못했어요. 인터넷 연결을 확인해 주세요.`));
     document.head.appendChild(el);
   });
 
   A.init = async () => {
+    /* 모바일 본인인증 창에서 돌아온 경우: 주소의 결과를 꺼내 두고 지움 (Supabase가 code 값을 로그인 코드로 착각하지 않게) */
+    const back = new URL(location.href);
+    if (back.searchParams.has('identityVerificationId')) {
+      A.pendingIdentity = { id: back.searchParams.get('identityVerificationId'), code: back.searchParams.get('code'), message: back.searchParams.get('message') };
+      ['identityVerificationId', 'identityVerificationTxId', 'transactionType', 'code', 'message', 'pgCode', 'pgMessage'].forEach(k => back.searchParams.delete(k));
+      history.replaceState(null, '', back.pathname + back.search + back.hash);
+    }
     if (!window.supabase || !window.supabase.createClient) await loadScript(SUPABASE_JS);
     sb = A.sb = window.supabase.createClient(CFG.supabaseUrl, CFG.supabaseAnonKey, {
       auth: { flowType: 'pkce', persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
@@ -416,6 +425,27 @@ function createLiveAPI() {
     return 'confirm';
   };
   A.signOut = async () => { unsubscribe(); await sb.auth.signOut(); authUser = null; S = blankState(); };
+
+  /* 휴대폰 본인인증 (포트원 · PASS·문자). 인증창을 마치면 서버(Edge Function identity-verify)가 포트원에서 결과를 직접 확인함.
+     PC는 팝업 결과로 바로 이어지고, 모바일은 인증창으로 이동했다가 돌아와서 pendingIdentity로 이어짐 */
+  A.startIdentity = async () => {
+    if (!window.PortOne) await loadScript(PORTONE_SDK, '본인인증 모듈');
+    const id = `oreumi${crypto.randomUUID().replace(/-/g, '').slice(0, 28)}`;   // 영문·숫자 40자 이하
+    try { sessionStorage.setItem(IV_KEY, id); } catch (e) { /* 저장소를 못 쓰면 확인 단계에서 다시 하게 됨 */ }
+    const r = await window.PortOne.requestIdentityVerification({ storeId: CFG.portone.storeId, channelKey: CFG.portone.channelKey, identityVerificationId: id, redirectUrl: here() });
+    if (!r) return 'redirect';
+    if (r.code) throw new Error(r.message ? `본인인증을 마치지 못했어요. (${r.message})` : '본인인증을 마치지 못했어요.');
+    return A.confirmIdentity(r.identityVerificationId);
+  };
+  A.confirmIdentity = async id => {
+    let mine = null;
+    try { mine = sessionStorage.getItem(IV_KEY); } catch (e) { /* 없음 */ }
+    if (!id || id !== mine) throw new Error('이 브라우저에서 시작한 본인인증이 아니에요. 다시 인증해 주세요.');   // 남이 보낸 인증 결과 링크로 가입하는 것 방지
+    const { data, error } = await sb.functions.invoke('identity-verify', { body: { identityVerificationId: id } });
+    if (error || !data) throw new Error('본인인증 결과를 확인하지 못했어요. 잠시 뒤에 다시 해 주세요.');
+    if (data.ok) { try { sessionStorage.removeItem(IV_KEY); } catch (e) { /* 없음 */ } }
+    return data;   // { ok, reason } · 성공하면 { name, birthYear, gender, phone, test }
+  };
   A.phoneCheck = async phone => ({ inUse: !!(await rpc('phone_in_use', { p_phone: phone })) });
   A.completeSignup = async d => {
     if (!uid()) throw new Error('로그인 정보가 없어요. 처음부터 다시 시도해 주세요.');
