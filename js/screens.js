@@ -61,8 +61,58 @@ function scrLogin() {
     <div class="page-head"><h1>${socials ? '간편하게 로그인하세요' : '로그인하세요'}</h1></div>
     ${socials ? `<div class="social">${socials}</div><div class="or">또는</div>` : ''}
     <div class="stack" style="gap:10px"><a class="btn btn-ghost btn-block" href="#login-email">이메일로 로그인</a><a class="btn btn-block" href="#signup">회원가입</a></div>
+    ${findLinks}
     ${demoBox('<p>카카오는 가입된 계정, 네이버·구글·애플은 가입되지 않은 계정으로 동작해요.</p>')}
   </div>` };
+}
+
+/* ---------- 계정 찾기: 아이디(가입한 이메일·로그인 방법) · 비밀번호 ---------- */
+const findLinks = '<p class="find-links"><a href="#find-id">아이디 찾기</a><span aria-hidden="true">·</span><a href="#find-pw">비밀번호 찾기</a></p>';
+const LOGIN_WAY = { email: '이메일', kakao: '카카오', google: 'Google', apple: 'Apple', 'custom:naver': '네이버', naver: '네이버' };
+const newFind = () => ({ name: '', phone: '', sent: false, code: '', err: '', result: null });
+function findResult(list) {
+  if (!list.length) return `<div class="card empty">${icon('user', 36)}<h3>가입된 계정을 찾지 못했어요</h3><p>가입할 때 인증한 이름·휴대폰 번호인지 확인해 주세요.</p><div class="btn-row"><button class="btn btn-ghost" data-act="findIdAgain">다시 찾기</button><a class="btn" href="#signup">회원가입</a></div></div>`;
+  const ways = a => (a.providers || []).map(pv => `<span class="tag">${esc(LOGIN_WAY[pv] || pv)}${pv === 'email' ? '' : ' 로그인'}</span>`).join('');
+  return `<section class="card pad stack" aria-live="polite">${secHead(`가입한 계정 ${list.length}개`)}<ul class="acct-list">${list.map(a => `<li>
+      <b>${a.email ? esc(a.email) : '이메일 없이 소셜 로그인으로 가입'}</b>
+      <span class="chips">${ways(a)}${a.joined ? `<span class="small muted">${esc(a.joined)} 가입</span>` : ''}</span></li>`).join('')}</ul>
+    <p class="small muted">개인정보 보호를 위해 이메일 일부를 가렸어요. 소셜 로그인 계정은 그 서비스로 로그인해 주세요.</p>
+    <div class="btn-row"><a class="btn" href="#login">로그인하기</a><a class="btn btn-ghost" href="#find-pw">비밀번호 찾기</a></div></section>`;
+}
+/* 아이디 찾기 — 포트원을 연결했으면 실제 본인인증, 아니면 체험용 인증번호(123456) */
+function scrFindId() {
+  const F = UI.find || (UI.find = newFind());
+  let body;
+  if (F.result) body = findResult(F.result);
+  else if (API.identity) body = `<div class="card pad stack-lg"><p>가입할 때 인증한 휴대폰으로 본인인증하면 가입한 계정을 알려 드려요.</p><button class="btn btn-block" data-act="findIdPass">${icon('shield', 18)} 휴대폰 본인인증으로 찾기</button>${errBox(F.err)}</div>`;
+  else body = `<form class="card pad stack-lg" data-submit="findIdDemo" novalidate>
+      <div class="field"><label for="fi-name">이름</label><input id="fi-name" class="input" autocomplete="name" data-bind="find.name" value="${esc(F.name)}"></div>
+      <div class="field"><label for="fi-phone">휴대폰 번호</label><input id="fi-phone" class="input" inputmode="tel" maxlength="13" autocomplete="tel" placeholder="010-0000-0000" data-phone data-bind="find.phone" value="${esc(F.phone)}"></div>
+      ${F.sent ? `<div class="field"><label for="fi-code">인증번호</label><input id="fi-code" class="input" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="체험용 번호 123456" data-bind="find.code" value="${esc(F.code)}"></div>` : ''}
+      ${errBox(F.err)}
+      <button class="btn btn-block" type="submit">${F.sent ? '확인' : '인증번호 받기'}</button></form>`;
+  return { mode: 'auth', title: '아이디 찾기', back: 'login', html: `<div class="auth"><div class="page-head"><h1>아이디 찾기</h1><p>오르미 아이디는 가입할 때 쓴 이메일 또는 소셜 로그인이에요.</p></div>${body}</div>` };
+}
+/* 비밀번호 찾기 — 가입한 이메일로 재설정 링크 (소셜 로그인 계정은 비밀번호가 없음) */
+function scrFindPw() {
+  const P = UI.findPw || (UI.findPw = { email: '', sent: '', err: '' });
+  const body = P.sent
+    ? `<div class="callout ok" role="status">${icon('checkCircle')}<div><b>재설정 메일을 보냈어요</b><p>${esc(P.sent)} 메일함에서 링크를 누르면 새 비밀번호를 정할 수 있어요. 링크는 지금 이 브라우저에서 열어 주세요.</p></div></div>
+       <p class="small muted">가입된 이메일일 때만 메일이 가요. 안 오면 스팸함을 확인하고, 소셜 로그인으로 가입했다면 그 방법으로 로그인해 주세요.</p>
+       <div class="btn-row"><button class="btn btn-ghost" data-act="findPwAgain">다시 보내기</button><a class="btn" href="#login">로그인으로</a></div>`
+    : `<form class="card pad stack-lg" data-submit="findPwSend" novalidate><div class="field"><label for="fp-email">가입한 이메일</label><input id="fp-email" class="input" type="email" autocomplete="email" inputmode="email" placeholder="name@example.com" data-bind="findPw.email" value="${esc(P.email)}"></div>${errBox(P.err)}<button class="btn btn-block" type="submit">재설정 메일 보내기</button></form>
+       <p class="small muted">이메일이 기억나지 않으면 <a class="link" href="#find-id">아이디 찾기</a>를 먼저 해 주세요.</p>`;
+  return { mode: 'auth', title: '비밀번호 찾기', back: 'login', html: `<div class="auth"><div class="page-head"><h1>비밀번호 찾기</h1><p>가입한 이메일로 비밀번호 재설정 링크를 보내 드려요.</p></div>${body}</div>` };
+}
+/* 새 비밀번호 — 재설정 메일의 링크로 들어왔을 때만 */
+function scrResetPw() {
+  if (!API.recovery) return { mode: 'auth', title: '새 비밀번호', back: 'login', html: `<div class="auth"><div class="card empty">${icon('lock', 40)}<h3>링크가 만료됐거나 잘못됐어요</h3><p>비밀번호 찾기를 다시 해 주세요. 메일의 링크는 요청한 브라우저에서 열어야 해요.</p><a class="btn" href="#find-pw">비밀번호 찾기</a></div></div>` };
+  const R = UI.resetPw || (UI.resetPw = { pw: '', pw2: '', err: '' });
+  return { mode: 'auth', title: '새 비밀번호', html: `<div class="auth"><div class="page-head"><h1>새 비밀번호 정하기</h1><p>${esc(S.authEmail || '')}</p></div>
+    <form class="card pad stack-lg" data-submit="resetPwSave" novalidate>
+      <div class="field"><label for="rp-pw">새 비밀번호</label><input id="rp-pw" class="input" type="password" autocomplete="new-password" placeholder="6자 이상" data-bind="resetPw.pw" value="${esc(R.pw)}"></div>
+      <div class="field"><label for="rp-pw2">새 비밀번호 확인</label><input id="rp-pw2" class="input" type="password" autocomplete="new-password" data-bind="resetPw.pw2" value="${esc(R.pw2)}"></div>
+      ${errBox(R.err)}<button class="btn btn-block" type="submit">비밀번호 바꾸기</button></form></div>` };
 }
 
 /* 이메일 로그인 (이메일 → 비밀번호 → 정보 일치 확인) */
@@ -74,6 +124,7 @@ function scrLoginEmail() {
   return { mode: 'auth', title: '이메일 로그인', back: 'login', html: `<div class="auth">
     ${errBox(L.err)}
     <form class="card pad stack" data-submit="loginEmail" novalidate>${body}</form>
+    ${findLinks}
   </div>` };
 }
 

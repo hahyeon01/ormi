@@ -46,6 +46,11 @@ function createLocalAPI() {
     if (!u || u.password !== pw) fail('이메일 또는 비밀번호가 맞지 않아요.');
     S.session = u.id; save();
   };
+  /* 계정 찾기: 이름·휴대폰이 같은 회원의 로그인 방법 (체험판에는 이메일 계정이 없음) */
+  A.findAccount = async (name, phone) => Object.values(S.users).filter(u => !u.deleted && u.phone === phone && u.name === name)
+    .map(u => ({ email: null, providers: Object.keys(S.social).filter(k => S.social[k] === u.id), joined: '' }));
+  A.requestPasswordReset = async () => fail('체험판에는 이메일 계정이 없어서 재설정 메일을 보내지 않아요. 카카오로 로그인해 보세요.');
+  A.updatePassword = async () => fail('체험판에서는 비밀번호를 바꿀 수 없어요.');
   A.signInOAuth = async p => {                                  // 가입된 계정이면 'in', 아니면 'signup'
     const id = S.social[p];
     if (id && S.users[id] && !S.users[id].deleted) { S.session = id; save(); return 'in'; }
@@ -246,7 +251,7 @@ function createLocalAPI() {
    ===================================================================== */
 function createLiveAPI() {
   const A = {
-    mode: 'live', sb: null, authError: '', pendingIdentity: null,
+    mode: 'live', sb: null, authError: '', pendingIdentity: null, recovery: false,   // recovery: 비밀번호 재설정 링크로 들어온 상태
     identity: !!(CFG.portone && CFG.portone.storeId && CFG.portone.channelKey),   // 포트원 휴대폰 본인인증 연결 여부
     providers: (CFG.oauthProviders || []).filter(p => ['kakao', 'naver', 'google', 'apple'].includes(p))
   };
@@ -269,7 +274,12 @@ function createLiveAPI() {
     [/profiles_nickname_key/i, '이미 쓰고 있는 닉네임이에요.'],
     [/profile_private_phone_key/i, '이미 가입된 휴대폰 번호예요.'],
     [/nickname_check|char_length\(nickname\)/i, '닉네임은 2~10자로 정해 주세요.'],
-    [/email_address_not_authorized|cannot be used as it is not authorized/i, '지금은 이 주소로 인증 메일을 보낼 수 없어요. 운영자에게 문의해 주세요.'],
+    [/email_address_not_authorized|cannot be used as it is not authorized/i, '지금은 이 주소로 메일을 보낼 수 없어요. 운영자에게 문의해 주세요.'],
+    /* 비밀번호 찾기·바꾸기 */
+    [/should be different from the old password|same_password/i, '이전과 다른 비밀번호를 입력해 주세요.'],
+    [/weak_password|known to be weak|easy to guess/i, '너무 쉬운 비밀번호예요. 다른 비밀번호를 입력해 주세요.'],
+    [/Auth session missing|session_not_found/i, '링크가 만료됐어요. 비밀번호 찾기를 다시 해 주세요.'],
+    [/only request this after/i, '잠시 뒤에 다시 요청해 주세요.'],
     [/rate limit|too many/i, '요청이 너무 많아요. 잠시 뒤에 다시 해 주세요.'],
     [/JWT expired|invalid JWT/i, '로그인이 만료됐어요. 다시 로그인해 주세요.'],
     [/Failed to fetch|NetworkError|Load failed/i, '서버에 연결하지 못했어요. 인터넷 연결을 확인해 주세요.'],
@@ -382,7 +392,9 @@ function createLiveAPI() {
   async function afterSignIn(user) { authUser = user; await A.reload(); await A.sweep(); subscribe(); }
 
   const SUPABASE_JS = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.117.3/dist/umd/supabase.js';
-  const PORTONE_SDK = 'https://cdn.portone.io/v2/browser-sdk.js', IV_KEY = 'oreumi.iv';
+  const PORTONE_SDK = 'https://cdn.portone.io/v2/browser-sdk.js', IV_KEY = 'oreumi.iv', IV_PURPOSE = 'oreumi.iv.purpose', PW_KEY = 'oreumi.pwreset';
+  const store = (k, v) => { try { if (v == null) sessionStorage.removeItem(k); else sessionStorage.setItem(k, v); } catch (e) { /* 저장소를 못 씀 */ } };
+  const stored = k => { try { return sessionStorage.getItem(k); } catch (e) { return null; } };
   const loadScript = (src, what = 'Supabase 라이브러리') => new Promise((res, rej) => {
     const el = document.createElement('script');
     el.src = src; el.onload = res;
@@ -402,18 +414,26 @@ function createLiveAPI() {
     sb = A.sb = window.supabase.createClient(CFG.supabaseUrl, CFG.supabaseAnonKey, {
       auth: { flowType: 'pkce', persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
     });
+    /* 로그인 상태 변화는 세션을 복원하기 전에 들어야 비밀번호 재설정 링크(PASSWORD_RECOVERY)를 놓치지 않음 */
+    sb.auth.onAuthStateChange((event, session) => {
+      if (event === 'SIGNED_OUT') { authUser = null; A.recovery = false; unsubscribe(); S = blankState(); dataChanged(); }
+      else if (session && session.user) authUser = session.user;
+      if (event === 'PASSWORD_RECOVERY') { A.recovery = true; if (BOOTED) go('reset-pw', true); }
+    });
     const url = new URL(location.href);
     const authErr = url.searchParams.get('error_description') || url.searchParams.get('error');   // 소셜 로그인 실패·취소로 돌아온 경우
     A.authError = authErr ? toErr({ message: authErr, code: url.searchParams.get('error_code') || '' }).message : '';
     const { data } = await sb.auth.getSession();
-    // 메일 인증 링크를 다른 브라우저에서 연 경우: 인증은 끝났지만 세션은 이 브라우저에 없음
-    if (url.searchParams.has('code') && !data.session && !A.authError) A.authError = '로그인을 마치지 못했어요. 메일 인증을 했다면 이메일로 로그인해 주세요.';
+    let resetAt = 0;
+    try { resetAt = Number(localStorage.getItem(PW_KEY)) || 0; } catch (e) { /* 없음 */ }
+    const resetting = Date.now() - resetAt < 2 * HOUR;               // 이 브라우저에서 비밀번호 재설정 메일을 요청했음
+    if (url.searchParams.has('code') && data.session && resetting) A.recovery = true;
+    // 메일 링크를 다른 브라우저에서 연 경우: 인증은 끝났지만 세션은 이 브라우저에 없음
+    if (url.searchParams.has('code') && !data.session && !A.authError) {
+      A.authError = resetting ? '비밀번호 재설정 링크는 요청한 브라우저에서 열어 주세요.' : '로그인을 마치지 못했어요. 메일 인증을 했다면 이메일로 로그인해 주세요.';
+    }
     ['code', 'error', 'error_code', 'error_description'].forEach(k => url.searchParams.delete(k));   // 로그인 후 주소 정리
     history.replaceState(null, '', url.pathname + url.search + url.hash);
-    sb.auth.onAuthStateChange((event, session) => {
-      if (event === 'SIGNED_OUT') { authUser = null; unsubscribe(); S = blankState(); dataChanged(); }
-      else if (session && session.user) authUser = session.user;
-    });
     if (data.session) await afterSignIn(data.session.user);
   };
 
@@ -428,27 +448,40 @@ function createLiveAPI() {
     if (d.user && Array.isArray(d.user.identities) && d.user.identities.length === 0) throw new Error('이미 가입된 이메일이에요. 로그인해 주세요.');
     return 'confirm';
   };
-  A.signOut = async () => { unsubscribe(); await sb.auth.signOut(); authUser = null; S = blankState(); };
+  A.signOut = async () => { unsubscribe(); await sb.auth.signOut(); authUser = null; A.recovery = false; S = blankState(); };
+
+  /* 아이디 찾기 (체험용 본인인증): 이름·휴대폰이 같은 회원의 가린 이메일·로그인 방법. 포트원을 연결했으면 startIdentity('find') */
+  A.findAccount = async (name, phone) => rpc('find_account', { p_name: name, p_phone: phone });
+  /* 비밀번호 찾기: Supabase가 재설정 메일을 보냄 → 링크를 누르면 이 사이트로 돌아와 PASSWORD_RECOVERY */
+  A.requestPasswordReset = async email => {
+    must(await sb.auth.resetPasswordForEmail(email, { redirectTo: here() }));
+    try { localStorage.setItem(PW_KEY, String(Date.now())); } catch (e) { /* 없어도 됨 */ }
+  };
+  A.updatePassword = async pw => {
+    must(await sb.auth.updateUser({ password: pw }));
+    A.recovery = false;
+    try { localStorage.removeItem(PW_KEY); } catch (e) { /* 없음 */ }
+  };
 
   /* 휴대폰 본인인증 (포트원 · PASS·문자). 인증창을 마치면 서버(Edge Function identity-verify)가 포트원에서 결과를 직접 확인함.
      PC는 팝업 결과로 바로 이어지고, 모바일은 인증창으로 이동했다가 돌아와서 pendingIdentity로 이어짐 */
-  A.startIdentity = async () => {
+  A.identityPurpose = () => stored(IV_PURPOSE) || 'signup';         // 'signup' 가입 · 'find' 아이디 찾기
+  A.startIdentity = async (purpose = 'signup') => {
     if (!window.PortOne) await loadScript(PORTONE_SDK, '본인인증 모듈');
     const id = `oreumi${crypto.randomUUID().replace(/-/g, '').slice(0, 28)}`;   // 영문·숫자 40자 이하
-    try { sessionStorage.setItem(IV_KEY, id); } catch (e) { /* 저장소를 못 쓰면 확인 단계에서 다시 하게 됨 */ }
+    store(IV_KEY, id); store(IV_PURPOSE, purpose);
     const r = await window.PortOne.requestIdentityVerification({ storeId: CFG.portone.storeId, channelKey: CFG.portone.channelKey, identityVerificationId: id, redirectUrl: here() });
     if (!r) return 'redirect';
     if (r.code) throw new Error(r.message ? `본인인증을 마치지 못했어요. (${r.message})` : '본인인증을 마치지 못했어요.');
     return A.confirmIdentity(r.identityVerificationId);
   };
   A.confirmIdentity = async id => {
-    let mine = null;
-    try { mine = sessionStorage.getItem(IV_KEY); } catch (e) { /* 없음 */ }
-    if (!id || id !== mine) throw new Error('이 브라우저에서 시작한 본인인증이 아니에요. 다시 인증해 주세요.');   // 남이 보낸 인증 결과 링크로 가입하는 것 방지
-    const { data, error } = await sb.functions.invoke('identity-verify', { body: { identityVerificationId: id } });
+    if (!id || id !== stored(IV_KEY)) throw new Error('이 브라우저에서 시작한 본인인증이 아니에요. 다시 인증해 주세요.');   // 남이 보낸 인증 결과 링크로 가입하는 것 방지
+    const purpose = A.identityPurpose();
+    const { data, error } = await sb.functions.invoke('identity-verify', { body: purpose === 'find' ? { identityVerificationId: id, purpose } : { identityVerificationId: id } });
     if (error || !data) throw new Error('본인인증 결과를 확인하지 못했어요. 잠시 뒤에 다시 해 주세요.');
-    if (data.ok) { try { sessionStorage.removeItem(IV_KEY); } catch (e) { /* 없음 */ } }
-    return data;   // { ok, reason } · 성공하면 { name, birthYear, gender, phone, test }
+    if (data.ok) { store(IV_KEY, null); store(IV_PURPOSE, null); }
+    return data;   // { ok, reason } · 가입: { name, birthYear, gender, phone, test } · 아이디 찾기: { accounts }
   };
   A.phoneCheck = async phone => ({ inUse: !!(await rpc('phone_in_use', { p_phone: phone })) });
   A.completeSignup = async d => {

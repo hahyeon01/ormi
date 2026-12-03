@@ -405,6 +405,14 @@ fieldset[disabled] { opacity: .5; }
 .wiz-foot .btn { flex: 1; }
 .wiz-foot .wiz-err { flex-basis: 100%; }   /* 오류는 '다음' 버튼 바로 위에 */
 .list-sub { margin: 8px 2px 0; font-size: 13px; font-weight: 600; color: var(--muted); }
+/* 계정 찾기 */
+.find-links { display: flex; justify-content: center; gap: 10px; margin-top: 4px; font-size: 14px; color: var(--muted); }
+.find-links a { color: var(--ink-2); text-decoration: underline; text-underline-offset: 3px; }
+.acct-list { display: flex; flex-direction: column; }
+.acct-list li { display: flex; flex-direction: column; gap: 6px; padding: 12px 0; border-bottom: 1px solid var(--line-2); }
+.acct-list li:last-child { border-bottom: 0; }
+.acct-list b { font-size: 16px; font-weight: 600; word-break: break-all; }
+.acct-list .chips { align-items: center; }
 .link-block { display: block; color: inherit; text-decoration: none; }
 
 /* 체험 모드 버튼 묶음 (설정에서 켰을 때만 보임) */

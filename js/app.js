@@ -40,7 +40,7 @@ function readImage(file, max = 640, q = 0.75) {
   });
 }
 function resetUI() {
-  Object.assign(UI, { draft: null, signup: null, rep: null, review: null, pe: null, em: null, easyOnly: null, mannerPreview: 'real', showHidden: false, chatDraft: '', demoLoc: 'real',
+  Object.assign(UI, { draft: null, signup: null, find: null, findPw: null, resetPw: null, rep: null, review: null, pe: null, em: null, easyOnly: null, mannerPreview: 'real', showHidden: false, chatDraft: '', demoLoc: 'real',
     filters: { m: 'all', date: 'all', menu: 'all', level: 0, course: null }, login: { step: 1, email: '', pw: '', err: '' } });
 }
 
@@ -207,10 +207,18 @@ ACT.passStart = () => run(async () => {
   catch (e) { p.err = e.message; refresh(); return; }
   if (r !== 'redirect') applyIdentity(r);
 });
-/* 모바일 본인인증 창에서 돌아왔을 때 이어서 확인 */
+/* 모바일 본인인증 창에서 돌아왔을 때 이어서 확인 (가입 또는 아이디 찾기) */
 function resumeIdentity() {
   const pi = API.pendingIdentity; API.pendingIdentity = null;
-  if (!pi || !LIVE || !S.authId || S.session) return;          // 로그인 전이거나 이미 가입을 마침
+  if (!pi || !LIVE) return;
+  if (API.identityPurpose() === 'find') {
+    if (S.session) return;
+    UI.find = newFind(); go('find-id', true);
+    if (pi.code) { UI.find.err = `본인인증을 마치지 못했어요.${pi.message ? ` (${pi.message})` : ''}`; refresh(); return; }
+    run(async () => { try { applyFind(await API.confirmIdentity(pi.id)); } catch (e) { UI.find.err = e.message; refresh(); } });
+    return;
+  }
+  if (!S.authId || S.session) return;                              // 로그인 전이거나 이미 가입을 마침
   if (!UI.signup) UI.signup = newSignup(null);
   go('signup');
   if (pi.code) { UI.signup.pass.err = `본인인증을 마치지 못했어요.${pi.message ? ` (${pi.message})` : ''}`; refresh(); return; }
@@ -219,6 +227,51 @@ function resumeIdentity() {
     catch (e) { UI.signup.pass.err = e.message; refresh(); }
   });
 }
+/* 아이디 찾기: 체험용 인증(이름·휴대폰·인증번호 123456) 또는 포트원 본인인증 */
+ACT.findIdDemo = () => {
+  const F = UI.find; F.err = '';
+  if (!F.sent) {
+    if (F.name.trim().length < 2) F.err = '이름을 확인해 주세요.';
+    else if (!isPhone(F.phone)) F.err = '휴대폰 번호를 확인해 주세요.';
+    if (!F.err) { F.sent = true; F.code = ''; toast('인증번호를 보냈어요'); }
+    refresh();
+    if (F.sent && !F.err) { const c = $('#fi-code'); if (c) c.focus(); }
+    return;
+  }
+  if (digits(F.code) !== '123456') { F.err = '인증번호가 맞지 않아요.'; refresh(); return; }
+  run(async () => { try { F.result = await API.findAccount(F.name.trim(), digits(F.phone)); } catch (e) { F.err = e.message; } refresh(); });
+};
+function applyFind(r) {
+  const F = UI.find || (UI.find = newFind());
+  if (r.ok) F.result = r.accounts || [];
+  else F.err = IDENTITY_FAIL[r.reason] || '본인인증 결과를 확인하지 못했어요. 다시 해 주세요.';
+  refresh();
+}
+ACT.findIdPass = () => run(async () => {
+  const F = UI.find; F.err = '';
+  let r;
+  try { r = await API.startIdentity('find'); }
+  catch (e) { F.err = e.message; refresh(); return; }
+  if (r !== 'redirect') applyFind(r);
+});
+ACT.findIdAgain = () => { UI.find = newFind(); refresh(); };
+/* 비밀번호 찾기 · 새 비밀번호 */
+ACT.findPwSend = () => {
+  const P = UI.findPw; P.err = '';
+  if (!isEmail(P.email)) { P.err = '이메일 형식이 맞지 않아요.'; refresh(); return; }
+  run(async () => { try { await API.requestPasswordReset(P.email.trim()); P.sent = P.email.trim(); } catch (e) { P.err = e.message; } refresh(); });
+};
+ACT.findPwAgain = () => { UI.findPw.sent = ''; refresh(); };
+ACT.resetPwSave = () => {
+  const R = UI.resetPw; R.err = '';
+  if ((R.pw || '').length < 6) R.err = '비밀번호는 6자 이상이어야 해요.';
+  else if (R.pw !== R.pw2) R.err = '두 비밀번호가 서로 달라요.';
+  if (R.err) { refresh(); return; }
+  run(async () => {
+    try { await API.updatePassword(R.pw); } catch (e) { R.err = e.message; refresh(); return; }
+    UI.resetPw = null; toast('비밀번호를 바꿨어요'); go(S.session ? 'home' : 'signup', true);
+  });
+};
 ACT.passExisting = ds => run(async () => { closeSheet(); const s = UI.signup; await API.signInAs(ds.id, s && s.provider); afterLogin('로그인했어요'); });
 ACT.relogin = () => run(async () => { closeSheet(); await API.signOut(); resetUI(); go('login'); });
 ACT.suPrev = () => { const s = UI.signup; s.err = ''; s.step = Math.max(0, s.step - 1); refresh(); scrollTop(); };
@@ -440,7 +493,8 @@ ACT.readAll = () => run(async () => { await API.markAllRead(); refresh(); });
 
 /* ---------- 라우터 ---------- */
 const SCREENS = {
-  welcome: { open: true, fn: scrWelcome }, login: { guest: true, fn: scrLogin }, 'login-email': { guest: true, fn: scrLoginEmail }, signup: { guest: true, fn: scrSignup }, 'signup-done': { fn: scrSignupDone },
+  welcome: { open: true, fn: scrWelcome }, login: { guest: true, fn: scrLogin }, 'login-email': { guest: true, fn: scrLoginEmail },
+  'find-id': { guest: true, fn: scrFindId }, 'find-pw': { guest: true, fn: scrFindPw }, 'reset-pw': { open: true, fn: scrResetPw }, signup: { guest: true, fn: scrSignup }, 'signup-done': { fn: scrSignupDone },
   home: { fn: scrHome }, meetup: { fn: scrMeetup }, create: { fn: scrCreate }, 'create-preview': { fn: scrPreview },
   mountains: { fn: scrMountains }, reports: { fn: scrReports }, 'report-new': { fn: scrReportNew }, courses: { fn: scrCourses }, course: { fn: scrCourse }, gear: { fn: scrGear },
   mine: { fn: scrMine }, manage: { fn: scrManage }, chat: { fn: scrChat }, review: { fn: scrReview },
@@ -470,7 +524,7 @@ function render(keep) {
   if (!BOOTED) return;
   const h = curHash(), r = resolve(h), def = SCREENS[r.name];
   if (!def) { go(S.session ? 'home' : 'welcome', true); return; }
-  if (LIVE && S.authId && !S.session && r.name !== 'signup' && r.name !== 'welcome') { go('signup', true); return; }   // 가입을 마치지 않은 계정
+  if (LIVE && S.authId && !S.session && !['signup', 'welcome', 'reset-pw'].includes(r.name)) { go('signup', true); return; }   // 가입을 마치지 않은 계정
   if (def.guest && S.session) { go('home', true); return; }
   if (!def.guest && !def.open && !S.session) { go('welcome', true); return; }
   if (!LIVE) sweepDeadlines();
@@ -566,6 +620,7 @@ async function tick() {
   BOOTED = true;
   render();
   resumeIdentity();                                                 // 모바일 본인인증 창에서 돌아온 경우
+  if (API.recovery) go('reset-pw', true);                           // 비밀번호 재설정 메일의 링크로 들어온 경우
   wxLoad().then(fresh => { if (fresh) dataChanged(); });            // 날씨 예보를 받으면 다시 그림
   if (API.authError) toast(API.authError);
   setInterval(tick, 60000);

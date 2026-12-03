@@ -837,6 +837,52 @@ begin
   return 'ok';
 end $$;
 
+-- ---------- 아이디 찾기 ----------
+-- 이메일 가리기: songha@gmail.com → so****@gmail.com
+create or replace function public.mask_email(e text) returns text
+language sql immutable set search_path = public as $$
+  select case when coalesce(e, '') = '' or position('@' in e) = 0 then null
+    else left(split_part(e, '@', 1), case when length(split_part(e, '@', 1)) <= 3 then 1 else 2 end)
+      || repeat('*', greatest(length(split_part(e, '@', 1)) - case when length(split_part(e, '@', 1)) <= 3 then 1 else 2 end, 2))
+      || '@' || split_part(e, '@', 2) end
+$$;
+
+-- 계정 요약: 가린 이메일 · 로그인 방법(email · google · kakao · custom:naver …) · 가입일. 탈퇴한 회원은 null
+create or replace function public.account_info(p_id uuid) returns jsonb
+language sql stable security definer set search_path = public as $$
+  select jsonb_build_object('email', mask_email(u.email), 'providers', coalesce(u.raw_app_meta_data -> 'providers', '[]'::jsonb),
+         'joined', to_char(pr.created_at at time zone 'Asia/Seoul', 'YYYY-MM-DD'))
+  from profiles pr join auth.users u on u.id = pr.id
+  where pr.id = p_id and not pr.deleted
+$$;
+
+-- 아이디 찾기 (앱에서 호출 · 체험용 본인인증): 이름과 휴대폰 번호가 모두 같은 회원
+-- 포트원 본인인증을 강제한 서비스(require_identity = 'on')에서는 막고, 본인인증으로만 찾게 함
+create or replace function public.find_account(p_name text, p_phone text) returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare
+  v_phone text := regexp_replace(coalesce(p_phone, ''), '\D', '', 'g');
+begin
+  if exists (select 1 from app_settings where key = 'require_identity' and value = 'on') then
+    raise exception '휴대폰 본인인증으로 찾아 주세요';
+  end if;
+  if coalesce(trim(p_name), '') = '' or v_phone = '' then return '[]'::jsonb; end if;
+  return coalesce((select jsonb_agg(a) from (select account_info(pp.id) a from profile_private pp
+                   where pp.phone = v_phone and pp.real_name = trim(p_name)) x where a is not null), '[]'::jsonb);
+end $$;
+
+-- 아이디 찾기 (Edge Function identity-verify 전용 · 포트원 본인인증): 같은 사람(CI·DI 해시) 또는 같은 휴대폰 번호
+create or replace function public.find_account_by_identity(p_hash text, p_phone text) returns jsonb
+language sql stable security definer set search_path = public as $$
+  select coalesce(jsonb_agg(a), '[]'::jsonb) from (
+    select account_info(i.id) a from (
+      select c.user_id id from identity_checks c where p_hash is not null and c.identity_hash = p_hash
+      union
+      select pp.id from profile_private pp where coalesce(p_phone, '') <> '' and pp.phone = p_phone
+    ) i
+  ) x where a is not null
+$$;
+
 -- 가입 마무리: 공개 프로필과 비공개 정보를 한 번에 저장 (본인인증 후 호출)
 -- 포트원 본인인증을 했으면 이름·생년·성별·휴대폰은 앱이 보낸 값 대신 서버가 확인한 값을 씀
 create or replace function public.create_profile(p jsonb) returns void
@@ -1096,9 +1142,16 @@ revoke all on function public.on_meetup_insert() from public, anon, authenticate
 revoke all on function public.on_report_insert() from public, anon, authenticated;
 revoke all on function public.on_helpful_insert() from public, anon, authenticated;
 revoke all on function public.on_meetup_update() from public, anon, authenticated;
--- 본인인증 결과 저장은 Edge Function(service_role)만
+-- 본인인증 결과 저장 · 본인인증으로 아이디 찾기는 Edge Function(service_role)만
 revoke all on function public.record_identity(jsonb) from public, anon, authenticated;
 grant execute on function public.record_identity(jsonb) to service_role;
+revoke all on function public.find_account_by_identity(text, text) from public, anon, authenticated;
+grant execute on function public.find_account_by_identity(text, text) to service_role;
+revoke all on function public.account_info(uuid) from public, anon, authenticated;
+revoke all on function public.mask_email(text) from public, anon, authenticated;
+-- 아이디 찾기는 로그인 전에 하므로 anon도 부를 수 있음 (가린 이메일만 돌려줌)
+revoke all on function public.find_account(text, text) from public;
+grant execute on function public.find_account(text, text) to anon, authenticated;
 
 revoke all on function public.is_member(uuid) from public, anon;
 grant execute on function public.is_member(uuid) to authenticated;
