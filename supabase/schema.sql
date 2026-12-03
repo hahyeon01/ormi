@@ -212,6 +212,13 @@ create table if not exists public.app_settings (
   value text not null
 );
 
+-- 가입 때 고르는 '다녀온 산' (gwanak · bukhan · acha)
+alter table public.profiles add column if not exists visited text[] not null default '{}';
+
+-- 경력 선택지가 '입문 · 1~3년 · 3년 이상' 세 가지로 바뀜 → 예전 '5년 이상'(3)은 '3년 이상'(2) (여러 번 실행해도 안전)
+-- 번개의 경력 조건·정산 '더치페이'는 수정 알림이 가지 않도록 데이터는 그대로 두고, 읽을 때 맞춰 씀
+update public.profiles set exp = 2 where exp > 2;
+
 -- ---------------------------------------------------------------------
 -- 2. 도우미 함수
 -- ---------------------------------------------------------------------
@@ -279,17 +286,21 @@ begin
   end if;
   if (p_cond ->> 'gender') = '여성만' and p.gender <> 'F' then return '성별'; end if;
   if (p_cond ->> 'gender') = '남성만' and p.gender <> 'M' then return '성별'; end if;
-  if v_min > 0 then
-    if p.hikes < 3 then
-      -- 산행 3회 전(NEW MEMBER)은 기본 70점으로 비교하고, 'NEW MEMBER도 받기'면 통과
-      if not coalesce((p_cond ->> 'allowNew')::boolean, true) and v_min > 70 then
-        return '매너 점수';
-      end if;
-    elsif p.score < v_min then
+  if p.hikes < 3 then
+    -- 산행 3회 전(NEW MEMBER)은 점수가 없으니 'NEW MEMBER도 받기'로만 판단 (끄면 참가 불가)
+    if not coalesce((p_cond ->> 'allowNew')::boolean, true) then
       return '매너 점수';
     end if;
+  elsif v_min > 0 and p.score < v_min then
+    return '매너 점수';
   end if;
-  if p.exp < coalesce((p_cond ->> 'exp')::int, 0) then
+  -- 노쇼 이력자 제외: 최근 3개월 안에 노쇼 기록이 있으면 참가 불가
+  if coalesce((p_cond ->> 'noShowBan')::boolean, false) and exists (
+       select 1 from meetup_members mm join meetups mt on mt.id = mm.meetup_id
+       where mm.user_id = p_user and mm.no_show and mt.start_at > now() - interval '3 months') then
+    return '노쇼 기록';
+  end if;
+  if p.exp < least(coalesce((p_cond ->> 'exp')::int, 0), 2) then
     return '경력';
   end if;
   return null;
@@ -456,6 +467,23 @@ create trigger report_helpful_after_insert after insert on public.report_helpful
 -- ---------------------------------------------------------------------
 
 -- 참가 신청: 조건·정원·마감을 서버에서 확인. 선착순이면 'ok', 승인제면 'wait'을 돌려줌
+-- '남녀 반반' 번개에서 그 회원의 성별 자리가 다 찼으면 '여성'/'남성', 아니면 null
+create or replace function public.mix_full(p_meetup uuid, p_user uuid) returns text
+language plpgsql stable security definer set search_path = public as $$
+declare
+  m     meetups;
+  v_g   text;
+  v_cnt int;
+begin
+  select * into m from meetups where id = p_meetup;
+  if not found or coalesce(m.cond ->> 'mix', 'any') <> 'half' or coalesce(m.cond ->> 'gender', '무관') <> '무관' then return null; end if;
+  select gender into v_g from profiles where id = p_user;
+  select count(*) into v_cnt from meetup_members mm join profiles p on p.id = mm.user_id
+  where mm.meetup_id = p_meetup and mm.status = 'ok' and mm.user_id <> p_user and p.gender = v_g;
+  if v_cnt >= ceil(m.max_people / 2.0) then return case when v_g = 'F' then '여성' else '남성' end; end if;
+  return null;
+end $$;
+
 create or replace function public.join_meetup(p_meetup uuid) returns text
 language plpgsql security definer set search_path = public as $$
 declare
@@ -480,6 +508,8 @@ begin
 
   v_reason := check_eligible(v_uid, m.cond);
   if v_reason is not null then raise exception '% 조건이 맞지 않아요', v_reason; end if;
+  v_reason := mix_full(p_meetup, v_uid);
+  if v_reason is not null then raise exception '남녀 반반 번개라 % 자리가 다 찼어요', v_reason; end if;
 
   select count(*) into v_cnt from meetup_members where meetup_id = p_meetup and status = 'ok';
   if v_cnt >= m.max_people then raise exception '정원이 다 찼어요'; end if;
@@ -539,6 +569,8 @@ begin
   if p_approve then
     select count(*) into v_cnt from meetup_members where meetup_id = p_meetup and status = 'ok';
     if v_cnt >= m.max_people then raise exception '정원이 다 찼어요'; end if;
+    v_nick := mix_full(p_meetup, p_user);
+    if v_nick is not null then raise exception '남녀 반반 번개라 % 자리가 다 찼어요', v_nick; end if;
   end if;
   update meetup_members set status = case when p_approve then 'ok' else 'no' end, updated_at = now()
   where meetup_id = p_meetup and user_id = p_user;
@@ -821,18 +853,19 @@ begin
   end if;
   -- 탈퇴했는데 로그인 계정이 남아 있던 경우: 같은 행을 새 회원 정보로 덮어써서 다시 가입할 수 있게 함
   delete from profile_private where id = v_uid;
-  insert into profiles (id, nickname, birth_year, gender, region, exp, pace, drink, menus, dislikes, hue, photo_url, prefs, verified)
+  insert into profiles (id, nickname, birth_year, gender, region, exp, pace, drink, menus, dislikes, visited, hue, photo_url, prefs, verified)
   values (
     v_uid, trim(p ->> 'nickname'), coalesce(extract(year from v_id.birth_date)::int, (p ->> 'birth_year')::int), coalesce(v_id.gender, p ->> 'gender'),
-    coalesce(p ->> 'region', ''), coalesce((p ->> 'exp')::int, 0), coalesce(p ->> 'pace', '보통'), coalesce(p ->> 'drink', '가볍게'),
+    coalesce(p ->> 'region', ''), least(greatest(coalesce((p ->> 'exp')::int, 0), 0), 2), coalesce(p ->> 'pace', '보통'), coalesce(p ->> 'drink', '가볍게'),
     array(select jsonb_array_elements_text(coalesce(p -> 'menus', '[]'::jsonb))), left(coalesce(p ->> 'dislikes', ''), 60),
+    array(select x from jsonb_array_elements_text(coalesce(p -> 'visited', '[]'::jsonb)) x where x in ('gwanak', 'bukhan', 'acha')),
     coalesce((p ->> 'hue')::int, 92), p ->> 'photo_url',
     coalesce(p -> 'prefs', '{"approve": true, "cancel": true, "safety": true, "report": true, "marketing": false}'::jsonb),
     true)
   on conflict (id) do update set
     nickname = excluded.nickname, birth_year = excluded.birth_year, gender = excluded.gender, region = excluded.region,
     exp = excluded.exp, pace = excluded.pace, drink = excluded.drink, menus = excluded.menus, dislikes = excluded.dislikes,
-    hue = excluded.hue, photo_url = excluded.photo_url, prefs = excluded.prefs, verified = true,
+    visited = excluded.visited, hue = excluded.hue, photo_url = excluded.photo_url, prefs = excluded.prefs, verified = true,
     score = 70, hikes = 0, praise = '{}'::jsonb, deleted = false, created_at = now();
   insert into profile_private (id, real_name, phone, em_name, em_relation, em_phone)
   values (v_uid, coalesce(v_id.real_name, p ->> 'real_name', ''), coalesce(nullif(v_id.phone, ''), p ->> 'phone', ''), coalesce(p ->> 'em_name', ''),
@@ -896,6 +929,7 @@ begin
     where mt.status = 'open'
       and now() >= mt.start_at - make_interval(hours => mt.deadline_hours)
       and (select count(*) from meetup_members mm where mm.meetup_id = mt.id and mm.status = 'ok') < mt.min_people
+      and coalesce((mt.extras ->> 'autoCancel')::boolean, true)          -- 호스트가 '자동 취소'를 끄면 그대로 진행
     for update of mt skip locked
   loop
     update meetups set status = 'cancelled',
@@ -966,7 +1000,7 @@ revoke all on public.profiles, public.profile_private, public.meetups, public.me
 
 -- 프로필 생성은 create_profile 함수로만 (나이대·성별·점수는 직접 못 고침)
 grant select on public.profiles to authenticated;
-grant update (nickname, region, exp, pace, drink, menus, dislikes, hue, photo_url, prefs) on public.profiles to authenticated;
+grant update (nickname, region, exp, pace, drink, menus, dislikes, visited, hue, photo_url, prefs) on public.profiles to authenticated;
 
 grant select on public.profile_private to authenticated;
 grant update (em_name, em_relation, em_phone) on public.profile_private to authenticated;
@@ -1055,6 +1089,7 @@ create policy alerts_delete on public.alerts for delete to authenticated using (
 revoke all on function public.notify(uuid, text, text, text, text) from public, anon, authenticated;
 revoke all on function public.sys_msg(uuid, text, text) from public, anon, authenticated;
 revoke all on function public.check_eligible(uuid, jsonb) from public, anon, authenticated;
+revoke all on function public.mix_full(uuid, uuid) from public, anon, authenticated;
 revoke all on function public.escalate_safety(uuid, uuid, boolean) from public, anon, authenticated;
 revoke all on function public.on_profile_insert() from public, anon, authenticated;
 revoke all on function public.on_meetup_insert() from public, anon, authenticated;

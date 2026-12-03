@@ -125,11 +125,14 @@ const PLACES = {
 const MENUS = ['파전·막걸리', '국밥', '닭백숙', '고기', '치킨·맥주', '칼국수', '감자탕', '카페·디저트'];
 const DRINK_PREF = ['안 마셔요', '가볍게', '즐겨요'];
 const DRINK_OPT = ['무알콜', '가볍게 한두 잔', '음주 OK'];
-const SPLIT = ['더치페이', 'N빵', '각자 계산'];
+/* 정산: N빵(똑같이 나눔) · 각자 계산(먹은 만큼). 예전 값 '더치페이'는 N빵과 같은 뜻으로 봄 */
+const SPLIT = [['N빵', 'N빵 (똑같이)'], ['각자 계산', '각자 계산 (먹은 만큼)']];
+const splitOf = v => (v === '더치페이' || !v ? 'N빵' : v);
 const PACES = ['느긋하게', '보통', '빠르게'];
 const SUMMIT = ['정상까지', '중턱까지', '둘레길·산책'];
-const EXP = ['입문 (1년 미만)', '1~3년', '3~5년', '5년 이상'];
-const EXP_COND = ['경력 무관', '1년 이상', '3년 이상', '5년 이상'];
+const EXP = ['입문 (1년 미만)', '1~3년', '3년 이상'];
+const EXP_COND = ['경력 무관', '1년 이상', '3년 이상'];
+const expOf = n => clamp(Number(n) || 0, 0, EXP.length - 1);   // 예전 값(3: 5년 이상)은 '3년 이상'으로
 const AGES = ['20대', '30대', '40대', '50대+'];
 const GENDER_COND = ['무관', '여성만', '남성만'];
 const REGIONS = ['서울 관악구', '서울 동작구', '서울 강북구', '서울 은평구', '서울 광진구', '서울 성동구', '서울 노원구', '경기 과천시', '경기 구리시', '경기 고양시', '기타 지역'];
@@ -236,12 +239,15 @@ const isNewMember = u => (u.hikes || 0) < 3;
 const ageOf = u => kst(Date.now()).y - u.birthYear;
 function ageGroup(u) { const a = ageOf(u); return a < 30 ? '20대' : a < 40 ? '30대' : a < 50 ? '40대' : '50대+'; }
 const genderLabel = u => (u.gender === 'F' ? '여성' : '남성');
+/* 참가 조건 비교. NEW MEMBER(산행 3회 전)는 점수 대신 'NEW MEMBER도 받기'로만 판단 */
 function checksFor(u, m) {
-  const c = m.cond, nu = isNewMember(u), ag = ageGroup(u);
-  return [
+  const c = m.cond, nu = isNewMember(u), ag = ageGroup(u), allowNew = c.allowNew !== false;
+  const out = [
     { k: '나이대', need: c.ages.length ? c.ages.join('·') : '무관', mine: ag, ok: !c.ages.length || c.ages.includes(ag) },
     { k: '성별', need: c.gender, mine: genderLabel(u), ok: c.gender === '무관' || (c.gender === '여성만' && u.gender === 'F') || (c.gender === '남성만' && u.gender === 'M') },
-    { k: '매너 점수', need: c.minScore ? `${c.minScore}점 이상${c.allowNew ? ' · NEW 환영' : ''}` : '무관', mine: nu ? 'NEW MEMBER (기본 70점)' : `${u.score}점`, ok: !c.minScore || (nu ? (c.allowNew || c.minScore <= 70) : u.score >= c.minScore) },
-    { k: '경력', need: EXP_COND[c.exp], mine: EXP[u.exp], ok: u.exp >= c.exp }
+    { k: '매너 점수', need: `${c.minScore ? `${c.minScore}점 이상` : '무관'} · NEW ${allowNew ? '환영' : '제외'}`, mine: nu ? 'NEW MEMBER' : `${u.score}점`, ok: nu ? allowNew : (!c.minScore || u.score >= c.minScore) },
+    { k: '경력', need: EXP_COND[expOf(c.exp)], mine: EXP[expOf(u.exp)], ok: expOf(u.exp) >= expOf(c.exp) }
   ];
+  if (c.noShowBan) { const n = recentNoShows(u.id); out.push({ k: '노쇼 기록', need: '최근 3개월 노쇼 없음', mine: n ? `${n}회` : '없음', ok: !n }); }
+  return out;
 }

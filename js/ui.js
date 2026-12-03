@@ -66,7 +66,7 @@ const UI = {
   filters: { m: 'all', date: 'all', menu: 'all', level: 0, course: null },
   showHidden: false, login: { step: 1, email: '', pw: '', err: '' }, signup: null, draft: null,
   repFilter: 'all', easyOnly: null, mineTab: 'upcoming',
-  gearChecked: {}, demoFar: false, mannerPreview: 'real', rep: null, review: null, pe: null, em: null, chatDraft: ''
+  gearChecked: {}, demoLoc: 'real', mannerPreview: 'real', rep: null, review: null, pe: null, em: null, chatDraft: ''
 };
 
 /* ---------- 조회 도우미 ---------- */
@@ -95,12 +95,22 @@ function voteResult(m) {
   for (const c of m.party.candidates) { const k = (v[c] || []).length; if (k > n) { best = c; n = k; } }
   return { menu: best, count: Math.max(0, n) };
 }
-const partyMenu = m => (m.party.mode === 'fixed' ? m.party.menu : (m.party.decided || null));
+const partyMenu = m => (m.party.mode === 'fixed' ? m.party.menu : m.party.mode === 'vote' ? (m.party.decided || null) : null);
+/* 최근 3개월 노쇼 횟수 (불러온 번개 기준 · 서버도 같은 기준으로 확인) */
+const recentNoShows = uid => S.meetups.filter(m => m.start > Date.now() - 90 * DAY && (m.day.noShow || []).includes(uid)).length;
+/* '남녀 반반' 번개: 한 성별이 최대 인원의 절반(올림)까지. 내 성별 자리가 찼으면 그 성별 이름을 돌려줌 */
+function mixFull(m, u) {
+  if (m.cond.mix !== 'half' || m.cond.gender !== '무관' || !u) return null;
+  const same = confirmed(m).filter(x => x.u !== u.id && (S.users[x.u] || {}).gender === u.gender).length;
+  return same >= Math.ceil(m.max / 2) ? genderLabel(u) : null;
+}
+/* 코스에 맞는 집결 장소: 코스 안내의 역 이름으로 고름 */
+const meetFor = cid => { const c = COURSE[cid], pts = MEET_POINTS[c.m]; return pts.find(p => c.station.startsWith(p)) || pts.find(p => c.station.startsWith(p.split(' ')[0])) || pts[0]; };
 /* 마감 시각이 지났는데 최소 인원이 안 되면 자동 취소하고 참가자에게 알림 */
 function sweepDeadlines() {
   const now = Date.now(); let changed = false;
   S.meetups.forEach(m => {
-    if (m.status !== 'open' || now < deadline(m) || confirmed(m).length >= m.min) return;
+    if (m.status !== 'open' || now < deadline(m) || confirmed(m).length >= m.min || m.extras.autoCancel === false) return;   // 자동 취소를 끈 번개는 그대로 진행
     m.status = 'cancelled';
     m.cancelReason = `마감까지 최소 인원(${m.min}명)을 채우지 못해 자동 취소됐어요.`;
     m.members.forEach(x => {
@@ -139,7 +149,8 @@ function segSel(path, opts, cur, o = {}) {
     return `<button type="button" aria-pressed="${on}" data-act="${o.act || 'set'}" data-path="${path}" data-val="${esc(val)}"${o.num ? ' data-num' : ''}>${esc(label)}</button>`;
   }).join('')}</div>`;
 }
-const sw = (id, checked, change, extra = '') => `<label class="switch"><input type="checkbox" id="${id}" ${checked ? 'checked' : ''} data-change="${change}" ${extra}><span></span></label>`;
+/* 스위치. name은 화면낭독기가 읽는 이름 (옆의 굵은 제목과 같게) */
+const sw = (id, checked, change, extra = '', name = '') => `<label class="switch"><input type="checkbox" role="switch" id="${id}" ${checked ? 'checked' : ''} data-change="${change}"${name ? ` aria-label="${esc(name)}"` : ''} ${extra}><span></span></label>`;
 const secHead = (title, right = '') => `<div class="sec-head"><h2>${title}</h2>${right}</div>`;
 /* 체험 모드(설정에서 켬)일 때만 보이는, 기다려야 생기는 상황을 바로 재현하는 버튼 묶음 */
 const demoBox = body => (!LIVE && S.demo ? `<div class="demo"><span class="demo-label">${icon('sparkle', 13)} 체험 모드</span>${body}</div>` : '');
@@ -147,7 +158,7 @@ const demoBox = body => (!LIVE && S.demo ? `<div class="demo"><span class="demo-
 function meetupCard(m, o = {}) {
   const u = me(), mt = MOUNTAIN[m.m], c = COURSE[m.course];
   const conf = confirmed(m), role = roleIn(m), ck = checksFor(u, m), ok = role || ck.every(x => x.ok);
-  const menu = m.party.mode === 'fixed' ? m.party.menu : '메뉴 투표 중';
+  const menu = m.party.mode === 'fixed' ? m.party.menu : m.party.mode === 'vote' ? '메뉴 투표 중' : '뒤풀이 없음';
   const tag = o.static ? 'div' : 'a';
   return `<${tag} class="mcard${ok ? '' : ' is-off'}"${o.static ? '' : ` href="#meetup-${m.id}"`}>
     ${role ? `<span class="mcard-mine">${statusPill(m, role)}</span>` : ''}
@@ -210,7 +221,7 @@ function confirmSheet(title, body, okLabel, act, data = {}, danger = false) {
 
 /* ---------- 셸 ---------- */
 function tile(ic, label, href, cur, badge) {
-  return `<a class="tile" href="#${href}" ${cur ? 'aria-current="page"' : ''}>${icon(ic, 30)}<span>${label}</span>${badge ? `<span class="badge-dot">${badge}</span>` : ''}</a>`;
+  return `<a class="tile" href="#${href}" ${cur ? 'aria-current="page"' : ''}>${icon(ic, 30)}<span>${label}</span>${badge ? `<span class="badge-dot"><span class="sr">, 승인 대기 </span>${badge}<span class="sr">건</span></span>` : ''}</a>`;
 }
 function sideHTML(out) {
   const u = me();
@@ -227,13 +238,13 @@ function sideHTML(out) {
   const hostWaiting = S.meetups.filter(m => m.host === u.id && m.status === 'open').reduce((a, m) => a + pendingOf(m).length, 0);
   return `<div class="side-nav"><a class="logo" href="#home">${logoMark(18)}오르미</a><a class="btn btn-lime btn-nav" href="#inbox">${icon('bell', 15)} 알림${unread ? ` ${unread}` : ''}</a></div>
     <div class="side-head"><h1 class="display display-sm">${esc(u.nickname)}님,<br><em>어디로 오를까요?</em></h1></div>
-    <div class="side-block"><p class="side-label">메뉴</p><div class="tiles">
+    <nav class="side-block" aria-labelledby="side-menu-label"><p class="side-label" id="side-menu-label">메뉴</p><div class="tiles">
       ${tile('bolt', '번개 찾기', 'home', tab === 'home')}
       ${tile('plus', '번개 만들기', 'create', tab === 'create')}
       ${tile('globe', '산 지도·제보', 'mountains', tab === 'mountains')}
       ${tile('calendar', '내 번개', 'mine', tab === 'mine', hostWaiting)}
       ${tile('user', '마이페이지', 'me', tab === 'me')}
-    </div></div>
+    </div></nav>
     <div class="side-links"><a href="#prefs">설정</a><button data-act="logout">로그아웃</button></div>`;
 }
 function topHTML(out, mode) {

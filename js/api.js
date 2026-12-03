@@ -20,6 +20,7 @@ function createLocalAPI() {
     const m = meet(mid); if (!m) return false;
     const x = memberOf(m, userId); if (!x || x.s !== 'wait') return false;
     const host = S.users[m.host], usr = S.users[userId];
+    if (approve && mixFull(m, usr)) approve = false;            // '남녀 반반' 번개에서 그 성별 자리가 찼으면 승인할 수 없음
     x.s = approve ? 'ok' : 'no'; x.at = Date.now();
     if (approve) { sysMsg(m, `${usr.nickname}님이 참가했어요.`); notify(userId, { type: 'approve', title: '참가 승인', body: `${host.nickname}님이 ‘${m.title}’ 참가를 승인했어요.`, link: `chat-${m.id}` }); }
     else notify(userId, { type: 'reject', title: '참가 거절', body: `‘${m.title}’ 참가 신청이 거절됐어요.`, link: 'home' });
@@ -58,7 +59,7 @@ function createLocalAPI() {
     if (Object.values(S.users).some(x => !x.deleted && x.nickname === d.nickname)) fail('이미 쓰고 있는 닉네임이에요.');
     const id = newId('u');
     S.users[id] = { id, nickname: d.nickname, name: d.name, birthYear: d.birthYear, gender: d.gender, region: d.region, exp: d.exp, pace: d.pace,
-      drink: d.drink, menus: [...d.menus], dislikes: d.dislikes, score: 70, hikes: 0, hue: d.hue, praise: {}, bad: {}, verified: true, photo: d.photo, phone: d.phone,
+      drink: d.drink, menus: [...d.menus], dislikes: d.dislikes, visited: [...(d.visited || [])], score: 70, hikes: 0, hue: d.hue, praise: {}, bad: {}, verified: true, photo: d.photo, phone: d.phone,
       emergency: { ...d.em }, log: [] };
     if (d.provider) S.social[d.provider] = id;
     S.prefs[id] = { ...d.prefs };
@@ -80,7 +81,8 @@ function createLocalAPI() {
 
   /* 번개 */
   A.joinMeetup = async id => {                                 // 'ok' 확정 · 'wait' 승인 대기
-    const m = meet(id), u = me();
+    const m = meet(id), u = me(), g = mixFull(m, u);
+    if (g) fail(`남녀 반반 번개라 ${g} 자리가 다 찼어요`);
     let x = memberOf(m, u.id);
     if (!x) { x = { u: u.id, s: 'wait', at: Date.now() }; m.members.push(x); }
     x.at = Date.now();
@@ -99,6 +101,8 @@ function createLocalAPI() {
   A.decide = async (id, userId, approve) => {
     const m = meet(id);
     if (approve && confirmed(m).length >= m.max) fail('정원이 다 찼어요');
+    const g = approve && mixFull(m, S.users[userId]);
+    if (g) fail(`남녀 반반 번개라 ${g} 자리가 다 찼어요`);
     hostDecide(id, userId, approve);
   };
   A.createMeetup = async pm => {
@@ -287,7 +291,7 @@ function createLiveAPI() {
   /* 서버 행 → 화면 캐시(S) 모양 */
   const mapUser = p => ({
     id: p.id, nickname: p.deleted ? '탈퇴한 회원' : p.nickname, birthYear: p.birth_year, gender: p.gender, region: p.region,
-    exp: p.exp, pace: p.pace, drink: p.drink, menus: p.menus || [], dislikes: p.dislikes || '', score: p.score, hikes: p.hikes,
+    exp: expOf(p.exp), pace: p.pace, drink: p.drink, menus: p.menus || [], dislikes: p.dislikes || '', visited: p.visited || [], score: p.score, hikes: p.hikes,
     hue: p.hue, praise: p.praise || {}, bad: {}, verified: p.verified, photo: p.photo_url, deleted: p.deleted
   });
   const mapMsg = x => ({ id: x.id, u: x.user_id, text: x.body, kind: x.kind || '', at: ts(x.created_at) });
@@ -295,14 +299,14 @@ function createLiveAPI() {
     const mm = r.meetup_members || [], mine = mm.find(x => x.user_id === me_) || {};
     const votes = {}; (r.votes || []).forEach(v => { (votes[v.menu] = votes[v.menu] || []).push(v.user_id); });
     const att = {}; mm.forEach(x => { if (x.attended_at) att[x.user_id] = ts(x.attended_at); });
-    const party = Object.assign({ mode: 'fixed', menu: null, candidates: [], drink: '', cost: 0, split: '' }, r.party || {});
+    const party = Object.assign({ mode: 'fixed', menu: null, candidates: [], drink: '', cost: 0, split: '', attend: 'optional' }, r.party || {});
     party.votes = votes;
     return {
       id: r.id, title: r.title, m: r.mountain, course: r.course, start: ts(r.start_at), meet: r.meet_point,
       level: r.level, pace: r.pace, summit: r.summit, min: r.min_people, max: r.max_people,
-      cond: Object.assign({ ages: [], gender: '무관', minScore: 0, allowNew: true, exp: 0 }, r.cond || {}),
+      cond: Object.assign({ ages: [], gender: '무관', minScore: 0, allowNew: true, exp: 0, mix: 'any', noShowBan: false }, r.cond || {}),
       join: r.join_type, deadlineH: r.deadline_hours, party,
-      extras: Object.assign({ gear: '', dog: false, beginner: false, intro: '' }, r.extras || {}),
+      extras: Object.assign({ gear: '', dog: false, beginner: false, intro: '', photo: 'ask', autoCancel: true }, r.extras || {}),
       host: r.host_id, members: mm.map(x => ({ u: x.user_id, s: x.status, at: ts(x.updated_at) })),
       status: r.status, cancelReason: r.cancel_reason || '',
       chat: chat || [], _chatLoaded: !!chat,
@@ -452,7 +456,7 @@ function createLiveAPI() {
     const photo = d.photo ? await A.uploadPhoto(d.photo, 'avatar') : null;
     await rpc('create_profile', { p: {
       nickname: d.nickname, birth_year: d.birthYear, gender: d.gender, region: d.region, exp: d.exp, pace: d.pace, drink: d.drink,
-      menus: d.menus, dislikes: d.dislikes, hue: d.hue, photo_url: photo, prefs: d.prefs,
+      menus: d.menus, dislikes: d.dislikes, visited: d.visited || [], hue: d.hue, photo_url: photo, prefs: d.prefs,
       real_name: d.name, phone: d.phone, em_name: d.em.name, em_relation: d.em.relation, em_phone: d.em.phone
     } });
     await A.reload();
@@ -464,7 +468,7 @@ function createLiveAPI() {
     title: pm.title, mountain: pm.m, course: pm.course, start_at: iso(pm.start), meet_point: pm.meet, duration_min: COURSE[pm.course].min,
     level: pm.level, pace: pm.pace, summit: pm.summit, min_people: pm.min, max_people: pm.max, cond: pm.cond, join_type: pm.join,
     deadline_hours: Math.round(pm.deadlineH),
-    party: { mode: pm.party.mode, menu: pm.party.menu, candidates: pm.party.candidates, drink: pm.party.drink, cost: pm.party.cost, split: pm.party.split },
+    party: { mode: pm.party.mode, menu: pm.party.menu, candidates: pm.party.candidates, drink: pm.party.drink, cost: pm.party.cost, split: pm.party.split, attend: pm.party.attend },
     extras: pm.extras
   });
   A.joinMeetup = async id => { const st = await rpc('join_meetup', { p_meetup: id }); await A.reload(); return st; };
@@ -524,7 +528,7 @@ function createLiveAPI() {
   A.updateProfile = async f => {
     const photo = f.photo && /^data:/.test(f.photo) ? await A.uploadPhoto(f.photo, 'avatar') : (f.photo || null);
     must(await sb.from('profiles').update({ nickname: f.nickname, region: f.region, hue: f.hue, photo_url: photo, exp: f.exp, pace: f.pace,
-      drink: f.drink, menus: f.menus, dislikes: f.dislikes }).eq('id', uid()));
+      drink: f.drink, menus: f.menus, dislikes: f.dislikes, visited: f.visited || [] }).eq('id', uid()));
     await A.reload();
   };
   A.updatePrefs = async prefs => { must(await sb.from('profiles').update({ prefs }).eq('id', uid())); S.prefs[uid()] = { ...prefs }; };

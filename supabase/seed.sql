@@ -40,13 +40,13 @@ declare
   r1 uuid; r2 uuid; r8 uuid; r13 uuid;
 begin
   insert into public.profiles (id, nickname, birth_year, gender, region, exp, pace, drink, menus, hue, score, hikes, praise, verified, is_demo) values
-    (u1,  '노을사냥꾼',   1991, 'M', '서울 광진구', 3, '보통',     '가볍게',    '{치킨·맥주}',   28, 91, 48,  '{"길을 잘 알아요": 21, "안전을 잘 챙겨요": 15, "시간 약속을 잘 지켜요": 12}', true, true),
-    (u2,  '관악산다람쥐', 1989, 'M', '서울 관악구', 3, '빠르게',   '즐겨요',    '{파전·막걸리}', 140, 88, 62, '{"길을 잘 알아요": 30, "분위기 메이커예요": 18, "뒤풀이가 즐거웠어요": 11}', true, true),
+    (u1,  '노을사냥꾼',   1991, 'M', '서울 광진구', 2, '보통',     '가볍게',    '{치킨·맥주}',   28, 91, 48,  '{"길을 잘 알아요": 21, "안전을 잘 챙겨요": 15, "시간 약속을 잘 지켜요": 12}', true, true),
+    (u2,  '관악산다람쥐', 1989, 'M', '서울 관악구', 2, '빠르게',   '즐겨요',    '{파전·막걸리}', 140, 88, 62, '{"길을 잘 알아요": 30, "분위기 메이커예요": 18, "뒤풀이가 즐거웠어요": 11}', true, true),
     (u3,  '숲길산책러',   1997, 'F', '서울 관악구', 1, '느긋하게', '안 마셔요', '{카페·디저트}', 300, 79, 14, '{"페이스를 배려해줘요": 9, "사진을 잘 찍어줘요": 6}', true, true),
     (u4,  '새벽등반',     1993, 'F', '서울 강북구', 2, '보통',     '안 마셔요', '{국밥}',        200, 93, 37, '{"안전을 잘 챙겨요": 17, "시간 약속을 잘 지켜요": 14}', true, true),
-    (u5,  '릿지러버',     1985, 'M', '경기 고양시', 3, '빠르게',   '즐겨요',    '{닭백숙}',      50, 87, 120, '{"길을 잘 알아요": 40, "안전을 잘 챙겨요": 22}', true, true),
+    (u5,  '릿지러버',     1985, 'M', '경기 고양시', 2, '빠르게',   '즐겨요',    '{닭백숙}',      50, 87, 120, '{"길을 잘 알아요": 40, "안전을 잘 챙겨요": 22}', true, true),
     (u6,  '주말엔산',     1996, 'F', '서울 성동구', 1, '보통',     '가볍게',    '{국밥,칼국수}', 340, 77, 11, '{"분위기 메이커예요": 5}', true, true),
-    (u8,  '우이동토박이', 1982, 'M', '서울 강북구', 3, '보통',     '가볍게',    '{칼국수}',      110, 90, 85, '{"길을 잘 알아요": 33, "페이스를 배려해줘요": 20}', true, true),
+    (u8,  '우이동토박이', 1982, 'M', '서울 강북구', 2, '보통',     '가볍게',    '{칼국수}',      110, 90, 85, '{"길을 잘 알아요": 33, "페이스를 배려해줘요": 20}', true, true),
     (u9,  '오르락',       1995, 'M', '서울 광진구', 1, '보통',     '즐겨요',    '{파전·막걸리}', 15, 74, 9,   '{"분위기 메이커예요": 6, "뒤풀이가 즐거웠어요": 4}', true, true),
     (u10, '봉우리',       1992, 'F', '경기 구리시', 2, '빠르게',   '가볍게',    '{감자탕}',      260, 84, 26, '{"사진을 잘 찍어줘요": 8, "시간 약속을 잘 지켜요": 7}', true, true),
     (u13, '초록발자국',   1990, 'F', '서울 관악구', 2, '보통',     '가볍게',    '{국밥}',        120, 81, 19, '{"페이스를 배려해줘요": 8, "안전을 잘 챙겨요": 5}', true, true);
@@ -55,7 +55,7 @@ begin
   insert into public.meetups (host_id, title, mountain, course, start_at, meet_point, duration_min, level, pace, summit, min_people, max_people, cond, join_type, deadline_hours, party, extras)
   values (u1, '퇴근 후 아차산 야경 번개', 'acha', 'ac-bori', (v_eve + time '19:30') at time zone 'Asia/Seoul', '아차산역 2번 출구', 90, 1, '보통', '정상까지', 3, 8,
           '{"ages": ["20대", "30대", "40대"], "gender": "무관", "minScore": 60, "allowNew": true, "exp": 0}', 'first', 2,
-          '{"mode": "fixed", "menu": "치킨·맥주", "candidates": [], "drink": "가볍게 한두 잔", "cost": 15000, "split": "더치페이"}',
+          '{"mode": "fixed", "menu": "치킨·맥주", "candidates": [], "drink": "가볍게 한두 잔", "cost": 15000, "split": "N빵"}',
           '{"gear": "헤드랜턴, 바람막이", "dog": false, "beginner": true, "intro": "야경 보고 가볍게 치맥해요. 헤드랜턴은 꼭 챙겨 주세요."}')
   returning id into m1;
 
@@ -76,21 +76,21 @@ begin
   insert into public.meetups (host_id, title, mountain, course, start_at, meet_point, duration_min, level, pace, summit, min_people, max_people, cond, join_type, deadline_hours, party, extras)
   values (u4, '일요일 북한산 백운대 일출 번개', 'bukhan', 'bh-baekun', (v_sun + time '05:30') at time zone 'Asia/Seoul', '북한산우이역 2번 출구', 160, 2, '보통', '정상까지', 3, 6,
           '{"ages": ["20대", "30대"], "gender": "여성만", "minScore": 75, "allowNew": true, "exp": 1}', 'approval', 12,
-          '{"mode": "fixed", "menu": "국밥", "candidates": [], "drink": "무알콜", "cost": 12000, "split": "더치페이"}',
+          '{"mode": "fixed", "menu": "국밥", "candidates": [], "drink": "무알콜", "cost": 12000, "split": "N빵"}',
           '{"gear": "헤드랜턴, 아이젠, 핫팩", "dog": false, "beginner": false, "intro": "여성 회원만 모집해요. 해 뜨기 전에 출발해요."}')
   returning id into m4;
 
   insert into public.meetups (host_id, title, mountain, course, start_at, meet_point, duration_min, level, pace, summit, min_people, max_people, cond, join_type, deadline_hours, party, extras)
   values (u9, '아차산·용마산 종주 + 감자탕', 'acha', 'ac-yongma', (v_sat + time '14:00') at time zone 'Asia/Seoul', '광나루역 1번 출구', 180, 2, '보통', '정상까지', 4, 10,
           '{"ages": ["20대", "30대", "40대"], "gender": "무관", "minScore": 65, "allowNew": true, "exp": 0}', 'first', 6,
-          '{"mode": "fixed", "menu": "감자탕", "candidates": [], "drink": "가볍게 한두 잔", "cost": 18000, "split": "더치페이"}',
+          '{"mode": "fixed", "menu": "감자탕", "candidates": [], "drink": "가볍게 한두 잔", "cost": 18000, "split": "N빵"}',
           '{"gear": "물 1L, 간식", "dog": false, "beginner": true, "intro": "두 산을 이어 걸어요. 해맞이광장에서 한 번 쉬어 가요."}')
   returning id into m5;
 
   insert into public.meetups (host_id, title, mountain, course, start_at, meet_point, duration_min, level, pace, summit, min_people, max_people, cond, join_type, deadline_hours, party, extras)
   values (u8, '일요일 북한산 둘레길 + 칼국수', 'bukhan', 'bh-dulle', (v_sun + time '10:00') at time zone 'Asia/Seoul', '북한산우이역 2번 출구', 80, 1, '느긋하게', '둘레길·산책', 3, 6,
           '{"ages": [], "gender": "무관", "minScore": 0, "allowNew": true, "exp": 0}', 'first', 3,
-          '{"mode": "fixed", "menu": "칼국수", "candidates": [], "drink": "무알콜", "cost": 11000, "split": "더치페이"}',
+          '{"mode": "fixed", "menu": "칼국수", "candidates": [], "drink": "무알콜", "cost": 11000, "split": "N빵"}',
           '{"gear": "", "dog": false, "beginner": true, "intro": "소나무숲길 걷고 칼국수 먹어요."}')
   returning id into m6;
 

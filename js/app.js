@@ -9,6 +9,15 @@ function setPath(path, val) { const ks = path.split('.'); let o = UI; for (let i
 function parseVal(ds) { const v = ds.val; if (v === 'null') return null; if (v === 'true') return true; if (v === 'false') return false; return ds.num !== undefined ? Number(v) : v; }
 const digits = s => String(s || '').replace(/\D/g, '');
 const isPhone = s => /^01\d{8,9}$/.test(digits(s));
+/* 전화번호 하이픈: 010-1234-5678 · 011-123-4567 · 02-123-4567 · 031-123-4567 */
+function fmtPhone(v) {
+  const d = digits(v).slice(0, 11), a = d.startsWith('02') ? 2 : 3;
+  if (d.length <= a) return d;
+  const rest = d.slice(a), mid = rest.length > 7 ? 4 : 3;
+  return rest.length <= mid ? `${d.slice(0, a)}-${rest}` : `${d.slice(0, a)}-${rest.slice(0, mid)}-${rest.slice(mid)}`;
+}
+/* 만 나이 (한국 시간 오늘 기준) */
+function ageOn(y, m, d) { const t = kst(Date.now()); return t.y - y - (t.m < m || (t.m === m && t.d < d) ? 1 : 0); }
 const isEmail = s => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(s || '').trim());
 function readImage(file, max = 640, q = 0.75) {
   return new Promise((res, rej) => {
@@ -31,7 +40,7 @@ function readImage(file, max = 640, q = 0.75) {
   });
 }
 function resetUI() {
-  Object.assign(UI, { draft: null, signup: null, rep: null, review: null, pe: null, em: null, easyOnly: null, mannerPreview: 'real', showHidden: false, chatDraft: '', demoFar: false,
+  Object.assign(UI, { draft: null, signup: null, rep: null, review: null, pe: null, em: null, easyOnly: null, mannerPreview: 'real', showHidden: false, chatDraft: '', demoLoc: 'real',
     filters: { m: 'all', date: 'all', menu: 'all', level: 0, course: null }, login: { step: 1, email: '', pw: '', err: '' } });
 }
 
@@ -144,7 +153,7 @@ ACT.passSend = () => {
   if (p.name.trim().length < 2) p.err = '이름을 확인해 주세요.';
   else if (!validBirth(b, g)) p.err = '생년월일과 성별 숫자를 확인해 주세요.';
   else if (!isPhone(p.phone)) p.err = '휴대폰 번호를 확인해 주세요.';
-  else if (kst(Date.now()).y - birthYearOf(b, g) < 19) p.err = '만 19세 이상만 가입할 수 있어요.';
+  else if (ageOn(birthYearOf(b, g), Number(b.slice(2, 4)), Number(b.slice(4, 6))) < 19) p.err = '만 19세 이상만 가입할 수 있어요.';   // 생일이 지났는지까지 봄
   if (!p.err) { p.sent = true; p.code = ''; toast('인증번호를 보냈어요'); }
   refresh();
   if (p.sent && !p.err) { const c = $('#su-code'); if (c) c.focus(); }
@@ -233,7 +242,7 @@ function finishSignup() {
   const s = UI.signup, p = s.pass, b = digits(p.birth), g = digits(p.gd);
   const d = {   // 실제 본인인증을 했으면 인증 결과 값 (서버도 앱이 보낸 값 대신 인증 결과를 씀)
     nickname: s.nickname.trim(), name: p.name.trim(), birthYear: p.verified ? p.birthYear : birthYearOf(b, g), gender: p.verified ? p.gender : (g === '1' || g === '3' ? 'M' : 'F'),
-    region: s.region, exp: s.exp, pace: s.pace, drink: s.drink, menus: [...s.menus], dislikes: s.dislikes, hue: s.hue, photo: s.photo,
+    region: s.region, exp: s.exp, pace: s.pace, drink: s.drink, menus: [...s.menus], dislikes: s.dislikes, hue: s.hue, photo: s.photo, visited: [...s.visited],
     phone: digits(p.phone), em: { name: s.em.name.trim(), relation: s.em.relation, phone: s.em.phone.trim() },
     prefs: { approve: true, cancel: true, safety: true, report: true, marketing: !!s.terms.mkt }, provider: s.provider
   };
@@ -281,8 +290,11 @@ ACT.cancelJoin = ds => { const r = roleIn(meet(ds.id)); confirmSheet(r === 'wait
 ACT.doCancelJoin = ds => run(async () => { closeSheet(); const was = await API.leaveMeetup(ds.id); toast(was === 'wait' ? '신청을 취소했어요' : '참가를 취소했어요'); refresh(); });
 
 /* 번개 만들기 */
-ACT.draftMountain = ds => { const dr = UI.draft; if (dr.m === ds.val) return; const cs = coursesOf(ds.val); Object.assign(dr, { m: ds.val, course: (cs[1] || cs[0]).id, meet: MEET_POINTS[ds.val][0] }); dr.level = COURSE[dr.course].level; refresh(); };
-ACT.draftCourse = ds => { UI.draft.course = ds.val; UI.draft.level = COURSE[ds.val].level; refresh(); };
+ACT.draftMountain = ds => { const dr = UI.draft; if (dr.m === ds.val) return; const cs = coursesOf(ds.val); Object.assign(dr, { m: ds.val, course: (cs[1] || cs[0]).id }); dr.meet = meetFor(dr.course); dr.level = COURSE[dr.course].level; refresh(); };
+/* 코스를 바꾸면 집결 장소도 그 코스 들머리 역으로 (직접 고른 장소는 그대로 둠) */
+ACT.draftCourse = ds => { const dr = UI.draft; if (dr.meet === meetFor(dr.course)) dr.meet = meetFor(ds.val); dr.course = ds.val; dr.level = COURSE[ds.val].level; refresh(); };
+/* 날짜·시간을 바꾸면 제목 예시도 바로 바꿈 */
+ACT.crTitleHint = () => { const t = $('#cr-title'), dr = UI.draft; if (t && dr && dr.date && dr.time) t.placeholder = autoTitle(dr); };
 ACT.crPrev = () => { const dr = UI.draft; dr.err = ''; dr.step = Math.max(0, dr.step - 1); refresh(); scrollTop(); };
 ACT.crNext = () => {
   const dr = UI.draft; dr.err = '';
@@ -316,10 +328,22 @@ ACT.closeSim = ds => run(async () => { const r = await API.closeNow(ds.id); toas
 
 /* 산 지도·제보 */
 ACT.helpful = ds => run(async () => { await API.toggleHelpful(ds.id); refresh(); });
+/* 제보 위치 확인: 지금 위치에서 그 산 등산로(실제 경로)까지 가장 가까운 거리 */
+function checkLocation(R) {
+  if (!navigator.geolocation) { R.loc = { state: 'unsupported' }; return; }
+  R.loc = { state: 'checking' };
+  navigator.geolocation.getCurrentPosition(pos => {
+    const here = [pos.coords.latitude, pos.coords.longitude];
+    const km = Math.min(...COURSES.filter(c => c.m === R.mid && c.path).flatMap(c => c.path.map(q => distM(here, q)))) / 1000;
+    R.loc = { state: km <= NEAR_KM ? 'near' : 'far', km: km < 10 ? Math.round(km * 10) / 10 : Math.round(km) };
+    if (UI.rep === R) refresh();
+  }, err => { R.loc = { state: err.code === 1 ? 'denied' : 'error' }; if (UI.rep === R) refresh(); }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 });
+}
+ACT.recheckLocation = () => { if (UI.rep) { checkLocation(UI.rep); refresh(); } };
 ACT.repPhoto = async (ds, el) => { try { UI.rep.photo = await readImage(el.files[0], 720, 0.72); refresh(); } catch (e) { toast(e.message); } };
 ACT.submitReport = () => {
   const R = UI.rep; R.err = '';
-  if (UI.demoFar) R.err = '산 근처에서만 제보할 수 있어요.';
+  if (!repNear(R)) R.err = `산 근처(등산로 ${NEAR_KM}km 안)에서만 제보할 수 있어요.`;
   else if (!R.tags.length) R.err = '상황을 1개 이상 골라 주세요.';
   if (R.err) { refresh(); return; }
   const place = PLACES[R.mid].find(p => p[0] === R.place) || PLACES[R.mid][0];
@@ -370,7 +394,9 @@ ACT.revTag = ds => { const k = UI.review.marks[ds.u][ds.k], i = k.indexOf(ds.val
 ACT.revBad = (ds, el) => { const mk = UI.review.marks[ds.u]; mk.badOn = el.checked; if (!el.checked) mk.bad = []; refresh(); };
 ACT.submitReview = ds => {                                           // 평가 → (신고) → 매너 점수 반영
   const R = UI.review; R.err = '';
-  if (R.reportOn) { if (!R.target) R.err = '신고할 대상을 골라 주세요.'; else if (!R.type) R.err = '신고 유형을 골라 주세요.'; }
+  const empty = Object.entries(R.marks).find(([, k]) => k.badOn && !k.bad.length);
+  if (empty) R.err = `${(S.users[empty[0]] || {}).nickname || '참가자'}님에게 불편했던 점을 하나 이상 골라 주세요. 없으면 스위치를 꺼 주세요.`;
+  else if (R.reportOn) { if (!R.target) R.err = '신고할 대상을 골라 주세요.'; else if (!R.type) R.err = '신고 유형을 골라 주세요.'; }
   if (R.err) { refresh(); return; }
   const marks = {}; Object.entries(R.marks).forEach(([id, k]) => { marks[id] = { praise: [...k.praise], bad: [...k.bad] }; });
   const report = R.reportOn ? { target: R.target, type: R.type, text: R.text } : null;
@@ -385,7 +411,7 @@ ACT.peSave = () => {
   else if (Object.values(S.users).some(x => x.id !== me().id && !x.deleted && x.nickname === n)) P.err = '이미 쓰고 있는 닉네임이에요.';
   if (P.err) { refresh(); return; }
   run(async () => {
-    try { await API.updateProfile({ nickname: n, region: P.region, hue: P.hue, photo: P.photo, exp: P.exp, pace: P.pace, drink: P.drink, menus: [...P.menus], dislikes: P.dislikes }); }
+    try { await API.updateProfile({ nickname: n, region: P.region, hue: P.hue, photo: P.photo, exp: P.exp, pace: P.pace, drink: P.drink, menus: [...P.menus], dislikes: P.dislikes, visited: [...P.visited] }); }
     catch (e) { P.err = e.message; refresh(); return; }
     UI.pe = null; UI.easyOnly = null; toast('저장했어요'); go('me');
   });
@@ -489,6 +515,7 @@ document.addEventListener('click', e => {
 });
 document.addEventListener('input', e => {
   const el = e.target;
+  if (el.dataset.phone !== undefined) { const f = fmtPhone(el.value); if (f !== el.value) el.value = f; }   // 휴대폰 번호 하이픈 자동
   if (el.dataset.bind && !['checkbox', 'radio', 'file'].includes(el.type)) setPath(el.dataset.bind, el.dataset.num !== undefined ? Number(el.value) : el.value);
   if (el.dataset.live && ACT[el.dataset.live]) ACT[el.dataset.live](el.dataset, el, e);
 });
@@ -497,7 +524,12 @@ document.addEventListener('change', e => {
   if (el.dataset.bind && el.tagName === 'SELECT') setPath(el.dataset.bind, el.value);
   if (el.dataset.change && ACT[el.dataset.change]) ACT[el.dataset.change](el.dataset, el, e);
 });
-document.addEventListener('submit', e => { e.preventDefault(); const f = e.target; if (f.dataset.submit && ACT[f.dataset.submit]) ACT[f.dataset.submit](f.dataset, f, e); });
+/* 한글 조합 중 Enter는 글자 확정만 하고 보내지 않음 (Mac 크롬에서 마지막 글자가 한 번 더 들어가는 문제) */
+let COMPOSING = false;
+document.addEventListener('compositionstart', () => { COMPOSING = true; });
+document.addEventListener('compositionend', () => { COMPOSING = false; });
+document.addEventListener('keydown', e => { if (e.key === 'Enter' && (e.isComposing || e.keyCode === 229) && e.target.closest('form')) e.preventDefault(); });
+document.addEventListener('submit', e => { e.preventDefault(); if (COMPOSING) return; const f = e.target; if (f.dataset.submit && ACT[f.dataset.submit]) ACT[f.dataset.submit](f.dataset, f, e); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('#sheet-root').innerHTML) { closeSheet(); setTimeout(flushPending, 0); } });
 document.addEventListener('focusout', () => setTimeout(flushPending, 0));
 window.addEventListener('hashchange', () => {
