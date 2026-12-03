@@ -51,7 +51,7 @@ async function run(fn) {
   if (BUSY) return;
   BUSY = true; document.body.classList.add('busy');
   try { await fn(); }
-  catch (e) { console.error(e); toast(e && e.message ? e.message : '요청을 처리하지 못했어요'); }
+  catch (e) { console.error(e); toast(e && /[가-힣]/.test(e.message || '') ? e.message : '요청을 처리하지 못했어요. 잠시 뒤에 다시 해 주세요.'); }   // 영어 오류 문장은 그대로 보이지 않게
   finally { BUSY = false; document.body.classList.remove('busy'); }
 }
 const isEditing = () => { const a = document.activeElement; return !!(a && ['INPUT', 'TEXTAREA', 'SELECT'].includes(a.tagName)); };
@@ -214,14 +214,14 @@ function resumeIdentity() {
   if (API.identityPurpose() === 'find') {
     if (S.session) return;
     UI.find = newFind(); go('find-id', true);
-    if (pi.code) { UI.find.err = `본인인증을 마치지 못했어요.${pi.message ? ` (${pi.message})` : ''}`; refresh(); return; }
+    if (pi.code) { UI.find.err = `본인인증을 마치지 못했어요.${API.koNote(pi.message)}`; refresh(); return; }
     run(async () => { try { applyFind(await API.confirmIdentity(pi.id)); } catch (e) { UI.find.err = e.message; refresh(); } });
     return;
   }
   if (!S.authId || S.session) return;                              // 로그인 전이거나 이미 가입을 마침
   if (!UI.signup) UI.signup = newSignup(null);
   go('signup');
-  if (pi.code) { UI.signup.pass.err = `본인인증을 마치지 못했어요.${pi.message ? ` (${pi.message})` : ''}`; refresh(); return; }
+  if (pi.code) { UI.signup.pass.err = `본인인증을 마치지 못했어요.${API.koNote(pi.message)}`; refresh(); return; }
   run(async () => {
     try { applyIdentity(await API.confirmIdentity(pi.id)); }
     catch (e) { UI.signup.pass.err = e.message; refresh(); }
@@ -300,9 +300,11 @@ function finishSignup() {
     prefs: { approve: true, cancel: true, safety: true, report: true, marketing: !!s.terms.mkt }, provider: s.provider
   };
   run(async () => {
-    try { await API.completeSignup(d); }
+    let r;
+    try { r = await API.completeSignup(d); }
     catch (e) { s.err = e.message; if (/닉네임/.test(e.message)) s.step = 1; refresh(); return; }
     resetUI(); go('signup-done');
+    if (r && r.partial) toast('가입을 마쳤어요. 다녀온 산은 아직 저장되지 않아서 나중에 프로필 수정에서 다시 골라 주세요.');
   });
 }
 ACT.suPhoto = async (ds, el) => { try { UI.signup.photo = await readImage(el.files[0], 256, 0.8); refresh(); } catch (e) { toast(e.message); } };
@@ -464,9 +466,12 @@ ACT.peSave = () => {
   else if (Object.values(S.users).some(x => x.id !== me().id && !x.deleted && x.nickname === n)) P.err = '이미 쓰고 있는 닉네임이에요.';
   if (P.err) { refresh(); return; }
   run(async () => {
-    try { await API.updateProfile({ nickname: n, region: P.region, hue: P.hue, photo: P.photo, exp: P.exp, pace: P.pace, drink: P.drink, menus: [...P.menus], dislikes: P.dislikes, visited: [...P.visited] }); }
+    let r;
+    try { r = await API.updateProfile({ nickname: n, region: P.region, hue: P.hue, photo: P.photo, exp: P.exp, pace: P.pace, drink: P.drink, menus: [...P.menus], dislikes: P.dislikes, visited: [...P.visited] }); }
     catch (e) { P.err = e.message; refresh(); return; }
-    UI.pe = null; UI.easyOnly = null; toast('저장했어요'); go('me');
+    UI.pe = null; UI.easyOnly = null;
+    toast(r && r.partial ? '프로필을 저장했어요. 다녀온 산은 아직 저장할 수 없어서 나중에 다시 골라 주세요.' : '저장했어요');
+    go('me');
   });
 };
 ACT.prefToggle = (ds, el) => run(async () => {
@@ -621,7 +626,8 @@ async function tick() {
   render();
   resumeIdentity();                                                 // 모바일 본인인증 창에서 돌아온 경우
   if (API.recovery) go('reset-pw', true);                           // 비밀번호 재설정 메일의 링크로 들어온 경우
+  else if (API.recoveryFailed) { UI.findPw = { email: '', sent: '', err: API.authError }; go('find-pw', true); }   // 만료된 재설정 링크
   wxLoad().then(fresh => { if (fresh) dataChanged(); });            // 날씨 예보를 받으면 다시 그림
-  if (API.authError) toast(API.authError);
+  if (API.authError && !API.recoveryFailed) toast(API.authError);
   setInterval(tick, 60000);
 })();

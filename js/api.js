@@ -252,6 +252,7 @@ function createLocalAPI() {
 function createLiveAPI() {
   const A = {
     mode: 'live', sb: null, authError: '', pendingIdentity: null, recovery: false,   // recovery: 비밀번호 재설정 링크로 들어온 상태
+    recoveryFailed: false,                                       // 재설정 링크가 만료·사용됨 → 비밀번호 찾기 화면에서 안내
     identity: !!(CFG.portone && CFG.portone.storeId && CFG.portone.channelKey),   // 포트원 휴대폰 본인인증 연결 여부
     providers: (CFG.oauthProviders || []).filter(p => ['kakao', 'naver', 'google', 'apple'].includes(p))
   };
@@ -262,7 +263,8 @@ function createLiveAPI() {
     [/Invalid login credentials/i, '이메일 또는 비밀번호가 맞지 않아요.'],
     [/Email not confirmed/i, '메일함에서 인증 링크를 먼저 눌러 주세요.'],
     [/User already registered/i, '이미 가입된 이메일이에요. 로그인해 주세요.'],
-    [/Password should be at least/i, '비밀번호는 6자 이상이어야 해요.'],
+    [/Password should be at least (\d+)/i, m => `비밀번호는 ${m[1]}자 이상이어야 해요.`],
+    [/Password should contain/i, '비밀번호에 영문 대·소문자, 숫자, 기호를 섞어 주세요.'],
     [/Unable to validate email|invalid format/i, '이메일 형식이 맞지 않아요.'],
     [/provider is not enabled|Unsupported provider/i, '이 로그인 방법은 아직 설정되지 않았어요.'],
     /* 소셜 로그인 뒤 돌아온 주소의 오류 (Supabase Auth) */
@@ -270,6 +272,8 @@ function createLiveAPI() {
     [/already belongs to an existing account/i, '같은 이메일로 가입한 계정이 있어요. 그 계정으로 로그인해 주세요.'],
     [/getting user email from external provider/i, '로그인 서비스에서 이메일 정보를 받지 못했어요. 운영자에게 문의해 주세요.'],
     [/exchange external code|getting user profile from external provider/i, '로그인 서비스와 연결하지 못했어요. 잠시 뒤에 다시 해 주세요.'],
+    /* 메일 링크가 만료됐거나 이미 쓰였음 (메일 보안 검사가 먼저 열어 버린 경우 포함) */
+    [/otp_expired|link is invalid or has expired|Token has expired or is invalid|flow_state_expired|flow_state_not_found|invalid flow state/i, '링크가 만료됐거나 이미 사용됐어요. 다시 요청해 주세요.'],
     [/access_denied|Canceled By User|User denied/i, '로그인을 취소했어요.'],
     [/profiles_nickname_key/i, '이미 쓰고 있는 닉네임이에요.'],
     [/profile_private_phone_key/i, '이미 가입된 휴대폰 번호예요.'],
@@ -279,19 +283,39 @@ function createLiveAPI() {
     [/should be different from the old password|same_password/i, '이전과 다른 비밀번호를 입력해 주세요.'],
     [/weak_password|known to be weak|easy to guess/i, '너무 쉬운 비밀번호예요. 다른 비밀번호를 입력해 주세요.'],
     [/Auth session missing|session_not_found/i, '링크가 만료됐어요. 비밀번호 찾기를 다시 해 주세요.'],
+    [/only request this after (\d+) seconds?/i, m => `${m[1]}초 뒤에 다시 요청해 주세요.`],
     [/only request this after/i, '잠시 뒤에 다시 요청해 주세요.'],
+    [/over_email_send_rate_limit|email rate limit/i, '메일을 너무 자주 요청했어요. 잠시 뒤에 다시 해 주세요.'],
+    [/Error sending (recovery|confirmation|magic link|email change)|smtp/i, '메일을 보내지 못했어요. 잠시 뒤에 다시 해 주세요.'],
+    /* 서버 쪽 설정이 아직 반영되지 않았음 (schema.sql을 다시 실행하지 않은 경우 등) */
+    [/Could not find the function|PGRST202|PGRST204|schema cache|column .+ does not exist|42703/i, '서버 업데이트가 아직 반영되지 않았어요. 잠시 뒤에 다시 해 주세요.'],
+    /* 사진 올리기 (Storage) */
+    [/Payload too large|exceeded the maximum allowed size/i, '사진 용량이 너무 커요. 3MB 이하로 올려 주세요.'],
+    [/mime type|invalid_mime_type/i, '이 형식의 사진은 올릴 수 없어요. jpg·png·webp만 돼요.'],
+    [/Bucket not found/i, '사진 저장소가 아직 준비되지 않았어요. 운영자에게 문의해 주세요.'],
+    [/Invalid API key|No API key/i, '서버에 연결하지 못했어요. 잠시 뒤에 다시 해 주세요.'],
+    [/user_banned|is banned/i, '이용이 제한된 계정이에요.'],
     [/rate limit|too many/i, '요청이 너무 많아요. 잠시 뒤에 다시 해 주세요.'],
     [/JWT expired|invalid JWT/i, '로그인이 만료됐어요. 다시 로그인해 주세요.'],
     [/Failed to fetch|NetworkError|Load failed/i, '서버에 연결하지 못했어요. 인터넷 연결을 확인해 주세요.'],
     [/row-level security|permission denied/i, '권한이 없는 요청이에요.']
   ];
+  /* 오류를 사용자에게 보여 줄 한국어로. 서버 함수가 보낸 한국어 안내는 그대로 쓰고,
+     처리하지 못한 영어 오류는 그대로 보이지 않게 바꿈 (원문은 개발자 도구 Console에 남김) */
   const toErr = e => {
-    const msg = (e && (e.message || e.error_description || e.msg)) || String(e);
+    const msg = String((e && (e.message || e.error_description || e.msg)) || e || '');
     const hay = msg + ' ' + ((e && e.code) || '');
     const hit = ERR.find(([re]) => re.test(hay));
-    return new Error(hit ? hit[1] : msg);
+    if (hit) return new Error(typeof hit[1] === 'function' ? hit[1](hay.match(hit[0])) : hit[1]);
+    if (/[가-힣]/.test(msg)) return new Error(msg);
+    console.warn('[오르미] 처리하지 못한 서버 오류:', e);
+    return new Error('요청을 처리하지 못했어요. 잠시 뒤에 다시 해 주세요.');
   };
   const must = res => { if (res.error) throw toErr(res.error); return res.data; };
+  /* DB가 예전 schema.sql이라 새 컬럼이 아직 없을 때 (예: profiles.visited) */
+  const SCHEMA_MIN = 20261203;
+  const SCHEMA_HINT = '[오르미] Supabase DB가 예전 버전이에요. SQL Editor에서 supabase/schema.sql 전체를 다시 실행하세요.';
+  const missingColumn = (e, col) => !!e && /PGRST204|42703|schema cache|does not exist/i.test(`${e.code || ''} ${e.message || ''}`) && String(e.message || '').includes(col);
   const rpc = async (fn, args) => must(await sb.rpc(fn, args || {}));
   const iso = ms => new Date(ms).toISOString();
   const ts = s => (s ? Date.parse(s) : null);
@@ -393,6 +417,7 @@ function createLiveAPI() {
 
   const SUPABASE_JS = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.117.3/dist/umd/supabase.js';
   const PORTONE_SDK = 'https://cdn.portone.io/v2/browser-sdk.js', IV_KEY = 'oreumi.iv', IV_PURPOSE = 'oreumi.iv.purpose', PW_KEY = 'oreumi.pwreset';
+  const koNote = m => (m && /[가-힣]/.test(m) ? ` (${m})` : '');   // 포트원 안내는 한국어일 때만 덧붙임
   const store = (k, v) => { try { if (v == null) sessionStorage.removeItem(k); else sessionStorage.setItem(k, v); } catch (e) { /* 저장소를 못 씀 */ } };
   const stored = k => { try { return sessionStorage.getItem(k); } catch (e) { return null; } };
   const loadScript = (src, what = 'Supabase 라이브러리') => new Promise((res, rej) => {
@@ -414,26 +439,36 @@ function createLiveAPI() {
     sb = A.sb = window.supabase.createClient(CFG.supabaseUrl, CFG.supabaseAnonKey, {
       auth: { flowType: 'pkce', persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
     });
+    /* DB 버전 확인 (기다리지 않음): 예전 버전이면 운영자가 볼 수 있게 Console에 안내 */
+    Promise.resolve(sb.rpc('schema_version')).then(({ data, error }) => {
+      A.schemaOutdated = !!error || !(Number(data) >= SCHEMA_MIN);
+      if (A.schemaOutdated) console.warn(SCHEMA_HINT, error || `schema_version ${data}`);
+    }).catch(() => {});
     /* 로그인 상태 변화는 세션을 복원하기 전에 들어야 비밀번호 재설정 링크(PASSWORD_RECOVERY)를 놓치지 않음 */
     sb.auth.onAuthStateChange((event, session) => {
       if (event === 'SIGNED_OUT') { authUser = null; A.recovery = false; unsubscribe(); S = blankState(); dataChanged(); }
       else if (session && session.user) authUser = session.user;
       if (event === 'PASSWORD_RECOVERY') { A.recovery = true; if (BOOTED) go('reset-pw', true); }
     });
+    /* Supabase가 돌려보낸 오류 (소셜 로그인 실패·취소, 만료된 메일 링크 등). 주소의 ? 뒤와 # 뒤 양쪽에 붙어 옴 */
     const url = new URL(location.href);
-    const authErr = url.searchParams.get('error_description') || url.searchParams.get('error');   // 소셜 로그인 실패·취소로 돌아온 경우
-    A.authError = authErr ? toErr({ message: authErr, code: url.searchParams.get('error_code') || '' }).message : '';
+    const hp = new URLSearchParams(/(^#|&)(error|error_code|error_description)=/.test(url.hash) ? url.hash.slice(1) : '');
+    const pick = k => url.searchParams.get(k) || hp.get(k);
+    const authErr = pick('error_description') || pick('error'), errCode = pick('error_code') || '';
+    A.authError = authErr ? toErr({ message: authErr, code: errCode }).message : '';
+    const linkExpired = /otp_expired|link is invalid or has expired/i.test(`${errCode} ${authErr || ''}`);
     const { data } = await sb.auth.getSession();
     let resetAt = 0;
     try { resetAt = Number(localStorage.getItem(PW_KEY)) || 0; } catch (e) { /* 없음 */ }
     const resetting = Date.now() - resetAt < 2 * HOUR;               // 이 브라우저에서 비밀번호 재설정 메일을 요청했음
+    if (linkExpired && resetting) A.recoveryFailed = true;
     if (url.searchParams.has('code') && data.session && resetting) A.recovery = true;
     // 메일 링크를 다른 브라우저에서 연 경우: 인증은 끝났지만 세션은 이 브라우저에 없음
     if (url.searchParams.has('code') && !data.session && !A.authError) {
       A.authError = resetting ? '비밀번호 재설정 링크는 요청한 브라우저에서 열어 주세요.' : '로그인을 마치지 못했어요. 메일 인증을 했다면 이메일로 로그인해 주세요.';
     }
     ['code', 'error', 'error_code', 'error_description'].forEach(k => url.searchParams.delete(k));   // 로그인 후 주소 정리
-    history.replaceState(null, '', url.pathname + url.search + url.hash);
+    history.replaceState(null, '', url.pathname + url.search + (hp.has('error') || hp.has('error_description') ? '' : url.hash));   // # 뒤의 오류도 지움
     if (data.session) await afterSignIn(data.session.user);
   };
 
@@ -465,6 +500,7 @@ function createLiveAPI() {
 
   /* 휴대폰 본인인증 (포트원 · PASS·문자). 인증창을 마치면 서버(Edge Function identity-verify)가 포트원에서 결과를 직접 확인함.
      PC는 팝업 결과로 바로 이어지고, 모바일은 인증창으로 이동했다가 돌아와서 pendingIdentity로 이어짐 */
+  A.koNote = koNote;
   A.identityPurpose = () => stored(IV_PURPOSE) || 'signup';         // 'signup' 가입 · 'find' 아이디 찾기
   A.startIdentity = async (purpose = 'signup') => {
     if (!window.PortOne) await loadScript(PORTONE_SDK, '본인인증 모듈');
@@ -472,7 +508,7 @@ function createLiveAPI() {
     store(IV_KEY, id); store(IV_PURPOSE, purpose);
     const r = await window.PortOne.requestIdentityVerification({ storeId: CFG.portone.storeId, channelKey: CFG.portone.channelKey, identityVerificationId: id, redirectUrl: here() });
     if (!r) return 'redirect';
-    if (r.code) throw new Error(r.message ? `본인인증을 마치지 못했어요. (${r.message})` : '본인인증을 마치지 못했어요.');
+    if (r.code) throw new Error(`본인인증을 마치지 못했어요.${koNote(r.message)}`);
     return A.confirmIdentity(r.identityVerificationId);
   };
   A.confirmIdentity = async id => {
@@ -493,6 +529,9 @@ function createLiveAPI() {
       real_name: d.name, phone: d.phone, em_name: d.em.name, em_relation: d.em.relation, em_phone: d.em.phone
     } });
     await A.reload();
+    const lost = (d.visited || []).length && !((S.users[uid()] || {}).visited || []).length;   // 예전 가입 함수는 다녀온 산을 저장하지 않음
+    if (lost) console.warn(SCHEMA_HINT);
+    return { partial: !!lost };
   };
   A.withdraw = async () => { await rpc('withdraw'); await A.signOut(); };
 
@@ -560,9 +599,16 @@ function createLiveAPI() {
   /* 내 정보 · 알림 */
   A.updateProfile = async f => {
     const photo = f.photo && /^data:/.test(f.photo) ? await A.uploadPhoto(f.photo, 'avatar') : (f.photo || null);
-    must(await sb.from('profiles').update({ nickname: f.nickname, region: f.region, hue: f.hue, photo_url: photo, exp: f.exp, pace: f.pace,
-      drink: f.drink, menus: f.menus, dislikes: f.dislikes, visited: f.visited || [] }).eq('id', uid()));
+    const row = { nickname: f.nickname, region: f.region, hue: f.hue, photo_url: photo, exp: f.exp, pace: f.pace, drink: f.drink, menus: f.menus, dislikes: f.dislikes, visited: f.visited || [] };
+    let res = await sb.from('profiles').update(row).eq('id', uid()), partial = false;
+    if (res.error && missingColumn(res.error, 'visited')) {              // DB에 다녀온 산 칸이 아직 없음 → 나머지는 저장
+      console.warn(SCHEMA_HINT, res.error);
+      const { visited, ...rest } = row;
+      res = await sb.from('profiles').update(rest).eq('id', uid()); partial = true;
+    }
+    must(res);
     await A.reload();
+    return { partial };                                                // partial: 다녀온 산은 저장하지 못함
   };
   A.updatePrefs = async prefs => { must(await sb.from('profiles').update({ prefs }).eq('id', uid())); S.prefs[uid()] = { ...prefs }; };
   A.updateEmergency = async em => {

@@ -837,6 +837,11 @@ begin
   return 'ok';
 end $$;
 
+-- DB 버전: 앱이 시작할 때 확인해서, 예전 버전이면 Console에 'schema.sql을 다시 실행하세요'를 남김
+-- (이 파일을 고칠 때 날짜 숫자를 올리고 js/api.js의 SCHEMA_MIN도 같이 올림)
+create or replace function public.schema_version() returns int
+language sql immutable as $$ select 20261203 $$;
+
 -- ---------- 아이디 찾기 ----------
 -- 이메일 가리기: songha@gmail.com → so****@gmail.com
 create or replace function public.mask_email(e text) returns text
@@ -1149,6 +1154,7 @@ revoke all on function public.find_account_by_identity(text, text) from public, 
 grant execute on function public.find_account_by_identity(text, text) to service_role;
 revoke all on function public.account_info(uuid) from public, anon, authenticated;
 revoke all on function public.mask_email(text) from public, anon, authenticated;
+grant execute on function public.schema_version() to anon, authenticated;
 -- 아이디 찾기는 로그인 전에 하므로 anon도 부를 수 있음 (가린 이메일만 돌려줌)
 revoke all on function public.find_account(text, text) from public;
 grant execute on function public.find_account(text, text) to anon, authenticated;

@@ -261,6 +261,7 @@ body[data-mode="landing"] .topbar { display: none; }
 .warn-text { font-size: 14px; font-weight: 600; color: var(--warn-fg); display: flex; gap: 6px; align-items: center; }
 .callout { display: flex; gap: 12px; align-items: flex-start; padding: 14px 16px; border-radius: var(--r-card); background: var(--surface-2); border: 1px solid var(--line); font-size: 14px; }
 .callout b { font-weight: 600; }
+.callout > div, .callout > span { min-width: 0; word-break: keep-all; overflow-wrap: anywhere; }   /* 한국어는 낱말 단위로, 긴 문자열은 칸 안에서 줄바꿈 */
 .callout p { margin-top: 2px; }
 .callout.warn { background: var(--warn-bg); border-color: var(--warn-line); color: var(--warn-fg); }
 .callout.bad { background: var(--bad-bg); border-color: var(--bad-line); color: var(--bad-fg); }
